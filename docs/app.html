@@ -245,7 +245,7 @@ a{color:var(--link)}.muted{color:var(--muted);font-size:13px}.hidden{display:non
 </div>
 <script>
 'use strict';
-const VERSION='1.5.2', MAX_FILE=8*1024*1024;
+const VERSION='1.5.3', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -315,6 +315,12 @@ let mode='login', pollTimer=null, lastMsgCount={}, audioCtx=null;
 let syncing=false, sinceSignal=Date.now()-2000; const seenSignalIds=new Set();
 let lastSyncMsg=0; const avatarCache={}; let pendingMsgs=[]; const translations={};
 let ackedCalls=new Set();
+// استطلاع إشارات خفيف (v1.5.3): صندوق كاش الخادم بدل انتظار المزامنة
+let sinceInbox=Date.now()-60000,seenInboxIds=[],signalPollTimer=null,signalPolling=false;
+let signalPollErrors=0,lastActivityAt=Date.now();
+const knownIncoming=new Map(),knownCallStates=new Map();
+['pointerdown','keydown','touchstart'].forEach(ev=>
+ document.addEventListener(ev,()=>{lastActivityAt=Date.now();},{passive:true}));
 
 // PHONE-LOGIC-START
 const COUNTRIES=[
@@ -912,6 +918,58 @@ function layoutHeights(viewportH,topbarH,composerH,safeBottom){
  const msgsH=Math.max(0,viewportH-(Number(topbarH)||0)-composerTotal);
  return {msgsH,composerBottom:viewportH,composerVisible:composerTotal<=viewportH};}
 // LAYOUT-LOGIC-END
+// SPEED-LOGIC-START
+// تسريع وصول الاتصال وقبوله (v1.5.3): استطلاع إشارات خفيف من كاش
+// الخادم بدل انتظار المزامنة الثقيلة، بتكيف يوازن حصص Apps Script:
+// أسرع أثناء مكالمة/رنين ونشاط، وأبطأ عند خمول طويل أو إخفاء الصفحة،
+// وتراجع أسي عند أخطاء الشبكة. الهدف دورة كاملة (طلب+انتظار).
+function signalPollPeriodMs(o){
+ o=o||{};
+ if(o.errors>0)return Math.min(8000,900*Math.pow(2,Math.min(4,o.errors)));
+ if(o.inCall||o.ringing)return 450;
+ if(!o.visible)return 5000;
+ if((o.idleMs||0)>120000)return 2000;
+ if((o.idleMs||0)>30000)return 1400;
+ return 900;}
+function nextPollWaitMs(periodMs,elapsedMs){
+ return Math.max(60,(Number(periodMs)||900)-(Number(elapsedMs)||0));}
+// إدخالات صندوق الإشارات: إزالة مكرر بالمعرف، وفرز زمني، وفصل الأنواع
+function planInboxEntries(entries,seenIds){
+ const fresh=[],seen=new Set(seenIds||[]);
+ (entries||[]).slice().sort((a,b)=>(a.t||0)-(b.t||0)).forEach(e=>{
+  if(!e||!e.id||seen.has(e.id))return;seen.add(e.id);fresh.push(e);});
+ return {fresh,seenIds:[...seen].slice(-300),
+  signals:fresh.filter(e=>e.kind==='signal').map(e=>e.signal),
+  invites:fresh.filter(e=>e.kind==='invite').map(e=>e.call),
+  callStates:fresh.filter(e=>e.kind==='callState').map(e=>e.call),
+  wake:fresh.some(e=>e.kind==='wake'),
+  maxT:fresh.reduce((m,e)=>Math.max(m,e.t||0),0)};}
+// تجميع مرشحي ICE: إرسال عند بلوغ العدد أو انقضاء النافذة القصيرة،
+// في طلب كتابة واحد بدل طلب لكل مرشح.
+const ICE_BATCH_MAX=8,ICE_BATCH_MS=180;
+function iceBatchDecision(bufferedCount,waitedMs){
+ if(bufferedCount<=0)return 'wait';
+ if(bufferedCount>=ICE_BATCH_MAX)return 'flush';
+ if(waitedMs>=ICE_BATCH_MS)return 'flush';
+ return 'wait';}
+// نموذج زمن معلن الافتراضات لقياس قبل/بعد في الاختبارات (محاكاة لا
+// قياس جهاز): مدد طلبات Apps Script تقريبية من ملاحظات الإنتاج.
+function callLatencyModel(){
+ const media=600,offer=100,write=2200,syncDur=1800,syncPeriod=2500;
+ const pollDur=450,pollPeriod=900,saveTail=700;
+ const discoverOld=syncPeriod/2+syncDur;
+ const discoverNew=pollPeriod/2+pollDur;
+ return {
+  ringOldAvgMs:media+offer+write+discoverOld,
+  ringOldP95Ms:media+offer+write+syncPeriod*0.95+syncDur,
+  // جديد: عرض فوري بالتوازي مع الوسائط، دعوة تُدفع لصندوق المدعو قبل
+  // ذيل حفظ القاعدة، واكتشاف باستطلاع خفيف
+  ringNewAvgMs:offer+(write-saveTail)+discoverNew,
+  ringNewP95Ms:offer+(write-saveTail)+pollPeriod*0.95+pollDur,
+  acceptOldAvgMs:media+150+write+discoverOld,
+  // قبول جديد: رد يُبنى ويُرسل بالتوازي مع تجهيز الوسائط
+  acceptNewAvgMs:200+(write-saveTail)+discoverNew};}
+// SPEED-LOGIC-END
 function fitViewport(){
  const h=pickViewportHeight(window.visualViewport?visualViewport.height:0,
   window.innerHeight);
@@ -1132,7 +1190,10 @@ function enterApp(){$('#auth').classList.add('hidden');$('#app').classList.remov
  if('Notification' in window&&Notification.permission==='default')Notification.requestPermission();
  if(!firstSyncDone)showLoading('جارٍ التحميل…');
  sync().finally(()=>{if(!firstSyncDone){firstSyncDone=true;hideLoading();}});
- clearInterval(pollTimer);pollTimer=setInterval(sync,2500);checkUpdate();}
+ // المزامنة الكاملة أخف الآن: الإشارات والمكالمات والتنبيهات تصل
+ // باستطلاع خفيف، وتنبيه الاستيقاظ يطلق مزامنة فورية عند رسالة.
+ clearInterval(pollTimer);pollTimer=setInterval(sync,4000);
+ startSignalPoll();checkUpdate();}
 async function sync(){
  if(!token||syncing)return; syncing=true;
  try{const j=await api('sync',{sinceSignal,sinceMsg:lastSyncMsg,
@@ -1145,6 +1206,9 @@ async function sync(){
   (j.signals||[]).forEach(sg=>{if(sg.t>sinceSignal)sinceSignal=sg.t;});
   if(maybeReloadForVersion(j.version))return;
   window.__sparkInCall=!!(currentCall||ringingCall);
+  knownIncoming.clear();
+  (j.incomingCalls||[]).forEach(c=>knownIncoming.set(c.id,c));
+  (j.calls||[]).forEach(c=>knownCallStates.set(c.id,c));
   renderSide();if(activeChat)renderChat(false);handleCalls(j);notifyNew(prev,j);
  }catch(e){if(isSessionExpiredError(e)){
    if(await autoLoginWithSaved()){syncing=false;sync();return;}
@@ -1154,6 +1218,59 @@ async function sync(){
  // فشل عابر (شبكة/انشغال): الجلسة باقية والمزامنة التالية تعيد المحاولة
  finally{syncing=false;}
 }
+function startSignalPoll(){
+ clearTimeout(signalPollTimer);
+ const tick=async()=>{
+  if(!token){signalPollTimer=setTimeout(tick,2000);return;}
+  const started=Date.now();
+  let period=signalPollPeriodMs({inCall:!!(currentCall||ringingCall||
+    pendingOutgoingTo),ringing:!!ringingCall,
+    visible:document.visibilityState!=='hidden',
+    idleMs:Date.now()-lastActivityAt,errors:signalPollErrors});
+  if(!signalPolling){
+   signalPolling=true;
+   try{
+    const j=await apiOnce('signalPoll',{sinceInbox});
+    signalPollErrors=0;
+    handleInboxEntries(j.entries||[]);
+    if(j.version)maybeReloadForVersion(j.version);
+   }catch(e){
+    // فشل عابر: تراجع أسي، والمزامنة الكاملة تبقى شبكة أمان
+    if(!isSessionExpiredError(e))signalPollErrors++;
+   }finally{signalPolling=false;}
+   period=signalPollPeriodMs({inCall:!!(currentCall||ringingCall||
+     pendingOutgoingTo),ringing:!!ringingCall,
+     visible:document.visibilityState!=='hidden',
+     idleMs:Date.now()-lastActivityAt,errors:signalPollErrors});
+  }
+  signalPollTimer=setTimeout(tick,nextPollWaitMs(period,Date.now()-started));
+ };
+ signalPollTimer=setTimeout(tick,300);}
+function handleInboxEntries(entries){
+ const plan=planInboxEntries(entries,seenInboxIds);
+ seenInboxIds=plan.seenIds;
+ if(plan.maxT>sinceInbox)sinceInbox=plan.maxT;
+ if(!plan.fresh.length)return;
+ plan.invites.forEach(c=>{if(c&&c.id)knownIncoming.set(c.id,c);});
+ plan.callStates.forEach(c=>{
+  if(!c||!c.id)return;
+  knownCallStates.set(c.id,c);
+  // انتهت/رُفضت/ضُمّت/قُبلت: لم تعد واردة رنّانة عندي
+  if(['ended','rejected','merged','active'].includes(c.status))
+   knownIncoming.delete(c.id);
+  if(c.group&&c.participants&&me){
+   const mine=c.participants.find(x=>x.id===me.id);
+   if(!mine||mine.status!=='ringing')knownIncoming.delete(c.id);}});
+ // واردات منتهية المهلة لا تبقى رنّانة
+ const now=Date.now();
+ [...knownIncoming.values()].forEach(c=>{
+  if(c.created&&now-c.created>45000)knownIncoming.delete(c.id);});
+ plan.signals.forEach(sg=>{if(sg&&sg.t>sinceSignal)sinceSignal=sg.t;});
+ if(plan.signals.length||plan.invites.length||plan.callStates.length)
+  handleCalls({signals:plan.signals,
+   incomingCalls:[...knownIncoming.values()],
+   calls:[...knownCallStates.values()]});
+ if(plan.wake)sync();}
 function beep(){try{audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();
  const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.frequency.value=880;
  g.gain.setValueAtTime(.12,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+.35);
@@ -2520,6 +2637,28 @@ let pendingOutgoingTo=null,currentCallPeerId=null,glareFallbackTimer=null;
 const peers=new Map(),peerIceQueue={};
 let remoteStream=null,remoteLevelRaf=null,remoteWatchTimer=null,remoteAnalyser=null;
 const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]};
+// تجميع مرشحي ICE: نافذة 180ms أو 8 مرشحين في طلب كتابة واحد،
+// بدل طلب بقفل وحفظ قاعدة كامل لكل مرشح يزاحم إشارات القبول.
+const iceBatches=new Map();
+function queueIce(callId,toUserId,candidate){
+ if(!callId||!candidate)return;
+ const key=callId+'|'+(toUserId||'');
+ let b=iceBatches.get(key);
+ if(!b){b={callId,toUserId:toUserId||'',items:[],timer:null,started:Date.now()};
+  iceBatches.set(key,b);}
+ b.items.push({type:'ice',data:candidate,toUserId:toUserId||undefined});
+ if(iceBatchDecision(b.items.length,Date.now()-b.started)==='flush')
+  flushIce(key);
+ else if(!b.timer)b.timer=setTimeout(()=>flushIce(key),ICE_BATCH_MS);}
+function flushIce(key){
+ const b=iceBatches.get(key);if(!b||!b.items.length)return;
+ clearTimeout(b.timer);iceBatches.delete(key);
+ api('signalSend',{callId:b.callId,batch:b.items}).catch(()=>{});}
+function flushAllIce(){[...iceBatches.keys()].forEach(flushIce);}
+function queueBufferedIce(callId){
+ const buf=localIceBuffer;localIceBuffer=[];
+ buf.forEach(c=>queueIce(callId,null,c));
+ flushAllIce();}
 function newPc(){pc=new RTCPeerConnection(ICE);
  pc.ontrack=e=>{
   // اجمع المسارات في تدفق واحد (قد تصل الصوت والصورة منفصلين) وشغّله
@@ -2532,7 +2671,7 @@ function newPc(){pc=new RTCPeerConnection(ICE);
   const v=$('#remoteVideo');
   if(v.srcObject!==remoteStream)v.srcObject=remoteStream;
   playRemoteSound(false);startRemoteLevel();checkRemoteAudio();};
- pc.onicecandidate=e=>{if(!e.candidate)return;if(currentCall)api('signalSend',{callId:currentCall,type:'ice',data:e.candidate}).catch(()=>{});else localIceBuffer.push(e.candidate);};
+ pc.onicecandidate=e=>{if(!e.candidate)return;if(currentCall)queueIce(currentCall,null,e.candidate);else localIceBuffer.push(e.candidate);};
  pc.onconnectionstatechange=()=>{
   if(pc.connectionState==='connected'&&callAnsweredAt)startCallElapsed();
   else if(['failed','disconnected'].includes(pc.connectionState))
@@ -2695,16 +2834,45 @@ function primeCallMedia(video){
  return acquireMedia(c=>navigator.mediaDevices.getUserMedia(c),video,facing,
   {micId:devPrefs.mic,camId:devPrefs.cam,
    stopOnDenied:currentPlatform()==='ios'});}
+// قبول/اتصال متوازٍ: يُبنى الاتصال بمسارات sendrecv فوراً ويُرسل
+// العرض/الرد دون انتظار الميكروفون/الكاميرا، ثم تُلصق المسارات
+// الحقيقية بـ replaceTrack عند جاهزيتها دون إعادة تفاوض.
+function preparePc(video){
+ newPc();
+ pc.addTransceiver('audio',{direction:'sendrecv'});
+ if(video)pc.addTransceiver('video',{direction:'sendrecv'});
+ return pc;}
+function attachTrackTo(conn,track,stream){
+ try{
+  const tr=(conn.getTransceivers?conn.getTransceivers():[])
+   .find(x=>x.receiver&&x.receiver.track&&
+     x.receiver.track.kind===track.kind&&!x.sender.track);
+  if(tr){tr.direction='sendrecv';tr.sender.replaceTrack(track);return;}
+  const sender=conn.getSenders()
+   .find(x=>x.track&&x.track.kind===track.kind);
+  if(sender){sender.replaceTrack(track);return;}
+  conn.addTrack(track,stream);
+ }catch(e){}}
+function attachLocalStream(stream,video,hasAudio,hasVideo){
+ const conns=[];
+ if(pc)conns.push(pc);
+ peers.forEach(peer=>conns.push(peer.pc));
+ conns.forEach(conn=>{
+  if(stream)stream.getTracks().forEach(t=>attachTrackTo(conn,t,stream));
+  // جهاز مفقود: المسار المعدّ مسبقاً يصير استقبالاً فقط
+  (conn.getTransceivers?conn.getTransceivers():[]).forEach(tr=>{
+   const kind=tr.receiver&&tr.receiver.track?tr.receiver.track.kind:'';
+   if(!tr.sender.track&&((kind==='audio'&&!hasAudio)||
+      (kind==='video'&&video&&!hasVideo)))tr.direction='recvonly';});
+ });}
 async function getMedia(video,primed){
  const r=await (primed||primeCallMedia(video));
  localStream=r.stream;
  if(localStream){
   $('#localVideo').srcObject=localStream;
   $('#localVideo').style.display=r.video?'block':'none';
-  if(pc)localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
  }else{$('#localVideo').srcObject=null;$('#localVideo').style.display='none';}
- if(pc&&!r.audio)pc.addTransceiver('audio',{direction:'recvonly'});
- if(pc&&video&&!r.video)pc.addTransceiver('video',{direction:'recvonly'});
+ attachLocalStream(localStream,video,r.audio,r.video);
  if(!r.audio&&!r.video)
   toast(video
    ?'لا ميكروفون ولا كاميرا متاحة: '+mediaErrorAr(r.error)+' ستتابع المكالمة استقبالاً فقط، تسمع الطرف الآخر وتراه دون أن يسمعك أو يراك.'
@@ -2816,7 +2984,7 @@ function showCall(name,video,user){unlockAudio();androidCallAudio(true);
   ?`<img src="${user.avatar}">`:(video?'📹':'📞');
  $('#camBtn').style.display=video?'':'none';$('#switchCamBtn').style.display=video?'':'none';
  setCallState(video?'جارٍ تجهيز الكاميرا والميكروفون…':'جارٍ تجهيز الميكروفون…');}
-async function glareAccept(j,other,myVideo){
+async function glareAccept(j,other,myVideo,mediaP){
  // اتصل الطرفان في اللحظة نفسها: المكالمة الأسبق (من الطرف الآخر)
  // تبقى، ونحن نقبلها فوراً بدل رنين ثانٍ عند كلٍّ منا.
  const decision=glareVideoDecision(j.video,myVideo);
@@ -2826,29 +2994,33 @@ async function glareAccept(j,other,myVideo){
  toast(GLARE_MSG_AR);
  const keepStream=localStream;
  if(pc){try{pc.close();}catch(e){}pc=null;}
- newPc();
- const hasVideo=keepStream&&keepStream.getVideoTracks().length>0;
- if(decision.needCamera||!keepStream){
+ preparePc(decision.video);
+ if(decision.needCamera){
   if(keepStream)keepStream.getTracks().forEach(t=>t.stop());
-  await getMedia(decision.video,primeCallMedia(decision.video));
- }else{
+  localStream=null;
+  getMedia(decision.video,primeCallMedia(decision.video)).catch(()=>{});
+ }else if(keepStream){
   localStream=keepStream;
   if(decision.dropCamera)
    localStream.getVideoTracks().forEach(t=>{t.stop();localStream.removeTrack(t);});
-  localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
+  attachLocalStream(localStream,decision.video,
+   localStream.getAudioTracks().length>0,
+   localStream.getVideoTracks().length>0);
   $('#localVideo').srcObject=localStream;
   $('#localVideo').style.display=decision.video?'block':'none';
-  if(!localStream.getAudioTracks().length)
-   pc.addTransceiver('audio',{direction:'recvonly'});}
+ }else if(mediaP){
+  // الوسائط تُجهَّز بالتوازي وتُلصق عند جاهزيتها
+  mediaP.then(()=>attachLocalStream(localStream,decision.video,
+   !!(localStream&&localStream.getAudioTracks().length),
+   !!(localStream&&localStream.getVideoTracks().length))).catch(()=>{});
+ }
  await pc.setRemoteDescription(j.offer);
  for(const c of (iceQueue[j.callId]||[])){
   try{await pc.addIceCandidate(c);}catch(e){}}
  delete iceQueue[j.callId];
  const answer=await pc.createAnswer();await pc.setLocalDescription(answer);
  await api('callRespond',{callId:j.callId,accept:true,answer});
- for(const c of localIceBuffer)
-  api('signalSend',{callId:currentCall,type:'ice',data:c}).catch(()=>{});
- localIceBuffer=[];
+ queueBufferedIce(currentCall);
  clearTimeout(callTimer);startCallElapsed();sync();
 }
 async function startCall(video,primed){
@@ -2860,17 +3032,17 @@ async function startCall(video,primed){
  const other=chatOther(c);callIsVideo=video;callAnsweredAt=0;
  pendingOutgoingTo=other.id;currentCallPeerId=other.id;
  showCall(other.name,video,other);
- try{newPc();await getMedia(video,primed);
+ try{preparePc(video);
+  const mediaP=getMedia(video,primed);mediaP.catch(()=>{});
   setCallState('جارٍ الاتصال…');
   const offer=await pc.createOffer();await pc.setLocalDescription(offer);
   const j=await api('callInvite',{to:other.id,video,offer,chatId:c.id});
   pendingOutgoingTo=null;
-  if(j.glare){await glareAccept(j,other,video);return;}
+  if(j.glare){await glareAccept(j,other,video,mediaP);return;}
   currentCall=j.callId;
   setCallState(callBusyStateAr(j.busy,false));
   startRingtone('outgoing');sync();
-  for(const c of localIceBuffer)api('signalSend',{callId:currentCall,type:'ice',data:c}).catch(()=>{});
-  localIceBuffer=[];
+  queueBufferedIce(currentCall);
   callTimer=setTimeout(()=>{if(currentCall&&!groupCallId){endCall(true);
    toast('لا رد على المكالمة خلال 45 ثانية، سُجّلت فائتة');}},45000);
  }catch(e){pendingOutgoingTo=null;
@@ -2881,18 +3053,21 @@ $('#videoCallBtn').onclick=()=>{unlockAudio();const primed=primeCallMedia(true);
 async function acceptCall(call,primed){
  showCall(call.from.name,call.video,call.from);currentCall=call.id;
  currentCallPeerId=call.from?call.from.id:null;
- try{newPc();await getMedia(call.video,primed);
+ try{preparePc(call.video);
+  const mediaP=getMedia(call.video,primed);mediaP.catch(()=>{});
   setCallState('جارٍ الاتصال…');
   await pc.setRemoteDescription(call.offer);
   for(const c of (iceQueue[call.id]||[])){try{await pc.addIceCandidate(c);}catch(e){}}
   delete iceQueue[call.id];
   const answer=await pc.createAnswer();await pc.setLocalDescription(answer);
   await api('callRespond',{callId:call.id,accept:true,answer});
+  flushAllIce();
   startCallElapsed();
  }catch(e){toast('تعذر قبول المكالمة، أعد المحاولة بعد لحظات');
   api('callRespond',{callId:call.id,accept:false}).catch(()=>{});cleanupCall();}
 }
 function cleanupCall(){clearTimeout(callTimer);clearInterval(callElapsedTimer);
+ iceBatches.forEach(b=>clearTimeout(b.timer));iceBatches.clear();
  stopRingtone();stopRemoteAudio();currentCall=null;callAnsweredAt=0;
  pendingOutgoingTo=null;currentCallPeerId=null;clearTimeout(glareFallbackTimer);
  groupCallId=null;groupParticipants=[];waitingCallId=null;
@@ -3001,9 +3176,10 @@ function makePeer(userId){
  const peerPc=new RTCPeerConnection(ICE);
  const peer={pc:peerPc,stream:new MediaStream()};
  peers.set(userId,peer);
- if(localStream)localStream.getTracks().forEach(t=>peerPc.addTrack(t,localStream));
- else{peerPc.addTransceiver('audio',{direction:'recvonly'});
-  if(callIsVideo)peerPc.addTransceiver('video',{direction:'recvonly'});}
+ if(localStream)localStream.getTracks()
+   .forEach(t=>attachTrackTo(peerPc,t,localStream));
+ else{peerPc.addTransceiver('audio',{direction:'sendrecv'});
+  if(callIsVideo)peerPc.addTransceiver('video',{direction:'sendrecv'});}
  peerPc.ontrack=e=>{
   if(!peer.stream.getTracks().includes(e.track))peer.stream.addTrack(e.track);
   const tile=peerTile(userId),v=tile.querySelector('video');
@@ -3013,7 +3189,7 @@ function makePeer(userId){
   const av=tile.querySelector('.pavatar');
   if(av&&e.track.kind==='video')av.style.display='none';};
  peerPc.onicecandidate=e=>{if(e.candidate&&groupCallId)
-  api('signalSend',{callId:groupCallId,toUserId:userId,type:'ice',data:e.candidate}).catch(()=>{});};
+  queueIce(groupCallId,userId,e.candidate);};
  peerPc.onconnectionstatechange=()=>{
   if(['failed','disconnected'].includes(peerPc.connectionState)){
    const tile=document.querySelector(`#peerGrid [data-peer="${userId}"] .pstate`);
@@ -3065,7 +3241,7 @@ async function enterGroupCall(roomId,video,participants,keepStream,primed){
  if(keepStream){localStream=keepStream;
   $('#localVideo').srcObject=localStream;
   $('#localVideo').style.display=localStream.getVideoTracks().length?'block':'none';}
- else await getMedia(video,primed);
+ else getMedia(video,primed).catch(()=>{});
  updateGroupParticipants(participants||[]);
  // المنضمّ يعرض على النشطين الحاليين
  for(const uid of meshOfferTargets(me.id,groupParticipants,[...peers.keys()])){
@@ -3214,6 +3390,7 @@ function handleCalls(j){
  if(inc&&currentCall&&inc.id!==currentCall&&waitingCallId!==inc.id){
   // مكالمة واردة أثناء مكالمة قائمة: ضم أو رفض أو إنهاء الحالية والرد
   waitingCallId=inc.id;window._incoming=inc;beep();
+  try{if(navigator.vibrate)navigator.vibrate([200,100,200]);}catch(e){}
   modal(`<div style="text-align:center">
   <div class="callRing">${inc.from&&inc.from.avatar?`<img src="${inc.from.avatar}">`
     :`<div id="callAvatar">${inc.video?'📹':'📞'}</div>`}</div>
@@ -3225,6 +3402,12 @@ function handleCalls(j){
   </div>`);}
  if(!inc&&waitingCallId){waitingCallId=null;closeModal();}
  if(inc&&!currentCall&&ringingCall!==inc.id){ringingCall=inc.id;startRingtone('incoming');
+  try{if(navigator.vibrate)navigator.vibrate([250,120,250,120,250]);}catch(e){}
+  try{if(document.visibilityState==='hidden'&&'Notification' in window&&
+    Notification.permission==='granted')
+   new Notification('SparkChat — مكالمة واردة',
+    {body:(inc.from?inc.from.name:'متصل')+
+      (inc.video?' يتصل بك فيديو':' يتصل بك صوتاً')});}catch(e){}
   modal(`<div style="text-align:center">
   <div class="callRing">${inc.from.avatar?`<img src="${inc.from.avatar}">`
     :`<div id="callAvatar">${inc.video?'📹':'📞'}</div>`}</div>
