@@ -381,7 +381,8 @@ html[data-chat-style="birds"] #chatView .topbar .iconbtn{color:#14532d}
  <p id="callParticipants" class="hidden"></p>
  <div id="remoteLevelWrap" class="hidden">صوت الطرف الآخر<div id="remoteLevel"><div id="remoteLevelBar"></div></div></div>
  <p id="callWarn" class="hidden"></p>
- <button id="playSoundBtn" class="hidden" onclick="playRemoteSound(true)">🔊 تشغيل الصوت</button></div>
+ <button id="playSoundBtn" class="hidden" onclick="playRemoteSound(true)">🔊 تشغيل الصوت</button>
+<button id="reconnectBtn" class="hidden" onclick="reconnectCall()">🔄 إعادة الاتصال</button></div>
  <div class="callBtns">
   <button id="muteBtn" class="ghost" title="كتم المايك">🎤</button>
   <button id="camBtn" class="ghost" title="إيقاف الكاميرا">📹</button>
@@ -394,7 +395,7 @@ html[data-chat-style="birds"] #chatView .topbar .iconbtn{color:#14532d}
 </div>
 <script>
 'use strict';
-const VERSION='1.8.5', MAX_FILE=8*1024*1024;
+const VERSION='1.8.6', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -929,6 +930,87 @@ function inviteLinks(phone,text){
  const enc=encodeURIComponent(text||'');
  return {whatsapp:'https://wa.me/'+digits+'?text='+enc,
   sms:'sms:'+String(phone||'')+'?&body='+enc};}
+// استيراد سجل الهاتف من ملف vCard (.vcf) — الطريق العامل على آيفون
+// (v1.8.6): قراءة سجل آيفون مباشرة من صفحة ويب مستحيلة بقرار آبل،
+// فيصدّر المستخدم بطاقاته بنفسه ويختار الملف هنا. يُقرأ الملف على
+// الجهاز فقط، تُستخرج الأسماء والأرقام محلياً، ولا تُرسل للخادم إلا
+// بصمات SHA-256 بنفس محرك الفحص، ولا يُحفظ الملف ولا الأرقام.
+function decodeQuotedPrintableBytes(value){
+ const bytes=[];const str=String(value||'');
+ for(let i=0;i<str.length;i++){
+  if(str[i]==='='&&/^[0-9A-Fa-f]{2}$/.test(str.slice(i+1,i+3))){
+   bytes.push(parseInt(str.slice(i+1,i+3),16));i+=2;}
+  else if(str[i]==='='&&(i===str.length-1||str[i+1]==='\n'||str[i+1]==='\r')){
+   // كسر سطر ناعم في الترميز: يُتجاهل
+  }else bytes.push(str.charCodeAt(i)&0xff);}
+ return new Uint8Array(bytes);}
+function decodeVCardBytes(bytes,charset){
+ const list=[];const cs=String(charset||'').trim().toLowerCase();
+ if(cs)list.push(cs);
+ list.push('utf-8','windows-1256');
+ for(const enc of list){
+  try{return new TextDecoder(enc,{fatal:enc==='utf-8'}).decode(bytes);}
+  catch(e){}}
+ return new TextDecoder('utf-8').decode(bytes);}
+function vcardUnescape(value){
+ return String(value||'')
+  .replace(/\\n/gi,' ').replace(/\\,/g,',').replace(/\\;/g,';')
+  .replace(/\\\\/g,'\\').trim();}
+function vcardPropValue(rawValue,params){
+ let value=String(rawValue||'');
+ const enc=String(params.ENCODING||'').toUpperCase();
+ if(enc==='QUOTED-PRINTABLE')
+  value=decodeVCardBytes(decodeQuotedPrintableBytes(value),params.CHARSET);
+ return value;}
+function parseVCardContacts(input){
+ let text;
+ if(typeof input==='string')text=input;
+ else if(input&&typeof input==='object')
+  text=decodeVCardBytes(input instanceof Uint8Array?input:new Uint8Array(input));
+ else text=String(input||'');
+ text=text.replace(/^\uFEFF/,'');
+ // فك طيّ الأسطر: سطر يبدأ بمسافة/تاب تكملة، وكسر QP الناعم (= آخر السطر)
+ const rawLines=text.split(/\r\n|\r|\n/);const lines=[];
+ for(const raw of rawLines){
+  if(lines.length&&/^[ \t]/.test(raw)){lines[lines.length-1]+=raw.slice(1);continue;}
+  if(lines.length&&/QUOTED-PRINTABLE/i.test(lines[lines.length-1])&&
+     lines[lines.length-1].endsWith('=')){
+   lines[lines.length-1]=lines[lines.length-1].slice(0,-1)+raw;continue;}
+  lines.push(raw);}
+ const contacts=[];let card=null;
+ const flush=()=>{
+  if(card&&card.tel.length&&contacts.length<10000){
+   const name=card.fn||card.n||'';
+   contacts.push({name,tel:card.tel.slice()});}
+  card=null;};
+ for(const line of lines){
+  if(!line||!line.includes(':'))continue;
+  const colon=line.indexOf(':');
+  const head=line.slice(0,colon),rawValue=line.slice(colon+1);
+  const parts=head.split(';');
+  let prop=String(parts[0]||'').trim().toUpperCase();
+  if(prop.includes('.'))prop=prop.split('.').pop(); // item1.TEL في آيفون
+  const params={};
+  for(const part of parts.slice(1)){
+   const eq=part.indexOf('=');
+   if(eq>0)params[part.slice(0,eq).trim().toUpperCase()]=
+     part.slice(eq+1).trim().replace(/^"|"$/g,'');
+   else if(part.trim())params.TYPE=(params.TYPE?params.TYPE+',':'')+part.trim();}
+  const value=vcardPropValue(rawValue,params);
+  if(prop==='BEGIN'&&/^VCARD$/i.test(value.trim())){flush();card={fn:'',n:'',tel:[]};continue;}
+  if(prop==='END'&&/^VCARD$/i.test(value.trim())){flush();continue;}
+  if(!card)card={fn:'',n:'',tel:[]}; // ملف تالف جزئياً بلا BEGIN: لا نضيّع ما فيه
+  if(prop==='FN'&&!card.fn)card.fn=vcardUnescape(value);
+  else if(prop==='N'&&!card.n){
+   const seg=value.split(';').map(vcardUnescape);
+   // N: العائلة;الاسم;إضافي;لقب;لاحقة
+   card.n=[seg[3],seg[1],seg[2],seg[0],seg[4]].filter(Boolean).join(' ').trim();}
+  else if(prop==='TEL'){
+   let tel=value.trim().replace(/^tel:/i,'').split(';')[0].trim();
+   try{tel=decodeURIComponent(tel);}catch(e){}
+   if(tel)card.tel.push(tel);}}
+ flush();
+ return contacts;}
 function contactsSupport(env){
  if(env&&env.androidBridge)return 'android';
  if(env&&env.picker)return 'picker';
@@ -1297,6 +1379,26 @@ function callEndRetryDelayMs(attempt){
  return waits[Math.min(Math.max(attempt||0,0),waits.length-1)];}
 function remoteCallEndedDecision(status){
  return status==='ended'||status==='rejected'?'end':'keep';}
+// ربط الوسائط بعد القبول (v1.8.6): القبول وحده ليس اتصالاً.
+// «متصل» والعداد فقط بعد ثبوت مسار وارد فعلاً (اتصال ICE/DTLS قائم
+// ومسار صوت/فيديو وارد حي أو صوت يتدفق)، وقبلها «جارٍ الربط»
+// بلا عداد. إن لم يثبت الربط: إعادة تفاوض ICE تلقائية مرتين دون
+// قطع المكالمة، ثم فشل صادق معلن بزر إعادة اتصال — لا عداد على فراغ.
+const LINK_RETRY_MS=[6000,15000],LINK_FAIL_MS=30000;
+function mediaLinkDecision(o){
+ o=o||{};
+ const conn=o.connectionState==='connected'||
+  o.iceState==='connected'||o.iceState==='completed';
+ if(conn&&(o.hasRemoteTrack||o.audioFlowing))return 'connected';
+ if(o.connectionState==='failed'||o.iceState==='failed')return 'failed';
+ return 'linking';}
+function linkWatchDecision(o){
+ o=o||{};const elapsed=o.elapsedMs||0,attempts=o.attempts||0;
+ if(o.linked)return 'linked';
+ if(elapsed>=LINK_FAIL_MS)return 'fail';
+ if(attempts<LINK_RETRY_MS.length&&elapsed>=LINK_RETRY_MS[attempts])
+  return 'retry';
+ return 'wait';}
 function peerLostDecision(o){
  o=o||{};
  if(o.connectionState==='failed'||o.iceState==='failed')return 'end';
@@ -3104,6 +3206,7 @@ $('#friendsBtn').onclick=()=>{
   لا تُرسل الأرقام نفسها إلى الخادم، بل بصمات مشفرة منها فقط،
   ولا تُحفظ نسخة من سجلك لا عندنا ولا على الخادم.</p>
   <button style="width:100%" onclick="contactsExplain()">👥 أصدقاء من سجل الهاتف</button>
+  <button class="ghost" style="width:100%;margin-top:8px" onclick="contactsImportExplain()">📇 استيراد سجل الهاتف من ملف</button>
   <div id="contactsResult"></div>
   <h4>طلبات الصداقة</h4>${req||'<p class="muted">لا طلبات</p>'}
   <h4>أصدقائي</h4>${fr||'<p class="muted">لا أصدقاء بعد</p>'}
@@ -3139,15 +3242,52 @@ let contactsState=null;
 function contactsEnv(){
  return {androidBridge:!!(window.SparkAndroid&&window.SparkAndroid.requestContacts),
   picker:!!(navigator.contacts&&navigator.contacts.select)};}
+window.contactsImportExplain=()=>{
+ const box=$('#contactsResult');if(!box)return;
+ box.innerHTML=`<div class="sect"><p><b>📇 استيراد سجل الهاتف من ملف (.vcf)</b></p>
+  <p class="muted">قراءة سجل آيفون مباشرة من صفحة ويب مستحيلة بقرار
+  آبل، فهذا هو الطريق العامل: صدّر بطاقاتك بنفسك ثم اختر الملف هنا.</p>
+  <p class="muted">١) افتح تطبيق <b>جهات الاتصال</b> في آيفونك.<br>
+  ٢) شارك/صدّر البطاقة أو قائمة جهات الاتصال (مشاركة جهة الاتصال،
+  أو من «القوائم» اضغط مطولاً على القائمة ثم «تصدير» إن ظهر).<br>
+  ٣) احفظ الملف في <b>الملفات</b> على جهازك.<br>
+  ٤) اضغط الزر أسفله واختر ملف ‎.vcf‎ الذي حفظته.</p>
+  <p class="muted">يُقرأ الملف على جهازك فقط، وتُستخرج الأسماء والأرقام
+  محلياً، ولا تُرسل للخادم إلا بصمات SHA-256 منها، ولا يُحفظ الملف
+  ولا الأرقام على الخادم، وتُمسح النتائج بزر «مسح النتائج وإيقاف».</p>
+  <input type="file" id="contactsVcfFile" accept=".vcf,text/vcard,text/x-vcard" class="hidden">
+  <button style="width:100%" onclick="document.getElementById('contactsVcfFile').click()">📇 استيراد سجل الهاتف من ملف</button>
+  <button class="ghost" style="width:100%;margin-top:8px" onclick="shareInvite()">📤 مشاركة رابط الدعوة</button></div>`;
+ const input=document.getElementById('contactsVcfFile');
+ if(input)input.onchange=()=>contactsImportFile(input);};
+window.contactsImportFile=async input=>{
+ const file=input&&input.files&&input.files[0];
+ if(input)input.value='';
+ if(!file)return;
+ const box=$('#contactsResult');
+ if(file.size>50*1024*1024){
+  if(box)box.innerHTML='<p class="muted">⚠️ الملف أكبر من 50 ميغابايت، فلم يُقرأ. صدّر جهات الاتصال وحدها دون صور إن أمكن ثم أعد المحاولة.</p>'+
+   '<button style="width:100%" onclick="contactsImportExplain()">📇 اختيار ملف آخر</button>';
+  return;}
+ showLoading('جارٍ قراءة ملف جهات الاتصال على جهازك…');
+ try{
+  const buf=await file.arrayBuffer();
+  const list=parseVCardContacts(new Uint8Array(buf));
+  hideLoading();
+  if(!list.length){
+   if(box)box.innerHTML='<p class="muted">لم نجد أرقاماً صالحة في هذا الملف. تأكد أنه ملف جهات اتصال ‎.vcf‎ صدّرته من هاتفك ثم أعد المحاولة.</p>'+
+    '<button style="width:100%" onclick="contactsImportExplain()">📇 اختيار ملف آخر</button>';
+   toast('لا أرقام صالحة في الملف');
+   return;}
+  await contactsMatch(list);
+ }catch(e){hideLoading();
+  if(box)box.innerHTML='<p class="muted">تعذّرت قراءة الملف على جهازك، فلم يُفحص شيء ولم يُرسل شيء.</p>'+
+   '<button style="width:100%" onclick="contactsImportExplain()">📇 اختيار ملف آخر</button>';
+  toast('تعذّرت قراءة الملف');}};
 window.contactsExplain=()=>{
  const support=contactsSupport(contactsEnv());
  const box=$('#contactsResult');if(!box)return;
- if(support==='unsupported'){
-  box.innerHTML=`<p class="muted">متصفح هذا الجهاز لا يسمح بقراءة سجل الأرقام
-   من صفحة ويب (آيفون Safari لا يدعم ذلك). البديل: ابحث برقم صديقك في
-   الخانة أعلاه، أو شارك رابط الدعوة ليصله ويسجّل ثم يضيفك.</p>
-   <button class="ghost" style="width:100%" onclick="shareInvite()">📤 مشاركة رابط الدعوة</button>`;
-  return;}
+ if(support==='unsupported'){contactsImportExplain();return;}
  box.innerHTML=`<div class="sect"><p>سيطلب ${support==='android'?'أندرويد':'المتصفح'}
   إذنك لقراءة سجل الأرقام. بعد موافقتك فقط:</p>
   <p class="muted">١) تُطبَّع الأرقام على جهازك وتُرسل للخادم بصمات
@@ -3158,7 +3298,8 @@ window.contactsExplain=()=>{
   ٤) الفحص مرة واحدة عند ضغطك، بلا متابعة خلفية، ويمكنك إلغاء الإذن
   أي وقت من إعدادات جهازك.</p>
   <div class="row"><button onclick="contactsStart()">موافق، افحص سجلي</button>
-  <button class="ghost" onclick="contactsClear()">إلغاء</button></div></div>`;
+  <button class="ghost" onclick="contactsClear()">إلغاء</button></div>
+  <button class="ghost" style="width:100%;margin-top:8px" onclick="contactsImportExplain()">📇 استيراد سجل الهاتف من ملف</button></div>`;
 };
 window.contactsClear=()=>{
  contactsState=null;
@@ -4402,6 +4543,7 @@ $('#voiceBtn').onclick=async()=>{unlockAudio();
 };
 // ---- المكالمات WebRTC ----
 let pc=null,localStream=null,currentCall=null,iceQueue={},localIceBuffer=[],callTimer=null,facing='user',speakerOn=true;
+let callRole=null,linkStartedAt=0,linkAttempts=0,linkWatchTimer=null,linkFailed=false,pendingCallSignals={},signalChain=Promise.resolve(),lastLocalAnswer=null;
 // مكالمة جماعية mesh: اتصال WebRTC مستقل مع كل مشارك (حتى 6)، بلا TURN
 let groupCallId=null,groupParticipants=[],waitingCallId=null;
 let pendingOutgoingTo=null,currentCallPeerId=null,glareFallbackTimer=null;
@@ -4474,12 +4616,17 @@ function newPc(){pc=new RTCPeerConnection(ICE);
   e.track.onended=()=>checkRemoteAudio();
   const v=$('#remoteVideo');
   if(v.srcObject!==remoteStream)v.srcObject=remoteStream;
-  playRemoteSound(false);startRemoteLevel();checkRemoteAudio();};
+  playRemoteSound(false);startRemoteLevel();checkRemoteAudio();
+  maybeConfirmMediaLink();};
  pc.onicecandidate=e=>{if(!e.candidate)return;if(currentCall)queueIce(currentCall,null,e.candidate);else localIceBuffer.push(e.candidate);};
+ pc.onnegotiationneeded=()=>{
+  // مسار أُضيف بعد العرض/الجواب (وسائط تأخرت): إعادة تفاوض تلقائية
+  if(currentCall&&linkStartedAt&&!callAnsweredAt&&callRole==='caller')
+   retryMediaLink(true);};
  pc.onconnectionstatechange=()=>{
   if(pc.connectionState==='connected'){
    remoteDisconnectedSince=0;enforceMicChoice();checkRemoteAudio();
-   if(callAnsweredAt)startCallElapsed();}
+   maybeConfirmMediaLink();}
   else if(pc.connectionState==='disconnected'){
    if(!remoteDisconnectedSince)remoteDisconnectedSince=Date.now();
    checkRemoteAudio();}
@@ -4489,8 +4636,8 @@ function newPc(){pc=new RTCPeerConnection(ICE);
  pc.oniceconnectionstatechange=()=>{
   if(pc.iceConnectionState==='disconnected'){
    if(!remoteDisconnectedSince)remoteDisconnectedSince=Date.now();}
-  else if(['connected','completed'].includes(pc.iceConnectionState))
-   remoteDisconnectedSince=0;};
+  else if(['connected','completed'].includes(pc.iceConnectionState)){
+   remoteDisconnectedSince=0;maybeConfirmMediaLink();}};
  return pc;}
 // MEDIA-LOGIC-START
 function detectPlatform(ua,touchPoints){
@@ -4646,7 +4793,8 @@ function startRemoteLevel(){
    if(res.flowing){
     const first=!remoteAudioFlowAt;
     remoteAudioFlowAt=Date.now();
-    if(first||res.level>0.002)checkRemoteAudio();}
+    if(first||res.level>0.002)checkRemoteAudio();
+    maybeConfirmMediaLink();}
    draw(res.level);
    return true;
   }catch(e){return false;}};
@@ -4701,7 +4849,7 @@ function startRemoteWatch(){
  clearInterval(remoteWatchTimer);
  remoteWatchTimer=setInterval(()=>{
   // حارس: انقطع الطرف الآخر فعلاً -> تنتهي الشاشة والعداد هنا
-  if(pc&&currentCall&&peerLostDecision({
+  if(pc&&currentCall&&callAnsweredAt&&peerLostDecision({
      answered:!!callAnsweredAt,connectionState:pc.connectionState,
      iceState:pc.iceConnectionState,
      disconnectedMs:remoteDisconnectedSince
@@ -4887,10 +5035,73 @@ function stopRingtone(){ringSession++;clearInterval(ringTimer);ringTimer=null;
 window.previewRingtone=()=>{startRingtone('incoming');
  const ms=currentRingtoneId()==='spark'?6000:3200;
  setTimeout(()=>{if(!ringingCall&&!currentCall)stopRingtone();},ms);};
+function hasRemoteMediaTrack(){
+ try{
+  if(pc&&pc.getReceivers)return pc.getReceivers().some(r=>r.track&&
+   r.track.readyState!=='ended');
+ }catch(e){}
+ return !!(remoteStream&&remoteStream.getTracks()
+  .some(t=>t.readyState!=='ended'));}
+function beginMediaLink(){
+ // قُبلت المكالمة: «جارٍ الربط» بلا عداد حتى يثبت المسار فعلاً
+ if(callAnsweredAt||groupCallId)return;
+ if(!linkStartedAt){linkStartedAt=Date.now();linkAttempts=0;linkFailed=false;}
+ stopRingtone();clearTimeout(callTimer);
+ const b=$('#reconnectBtn');if(b)b.classList.add('hidden');
+ setCallState('جارٍ الربط…');
+ androidCallAudio(true);startRemoteLevel();startRemoteWatch();
+ clearInterval(linkWatchTimer);
+ linkWatchTimer=setInterval(linkWatchTick,1000);
+ maybeConfirmMediaLink();}
+function maybeConfirmMediaLink(){
+ if(!currentCall||callAnsweredAt||groupCallId||!pc)return false;
+ const d=mediaLinkDecision({connectionState:pc.connectionState,
+  iceState:pc.iceConnectionState,hasRemoteTrack:hasRemoteMediaTrack(),
+  audioFlowing:!!remoteAudioFlowAt});
+ if(d!=='connected')return false;
+ clearInterval(linkWatchTimer);linkWatchTimer=null;linkStartedAt=0;
+ startCallElapsed();return true;}
+async function retryMediaLink(force){
+ if(!currentCall||!pc||callAnsweredAt)return;
+ linkAttempts++;
+ setCallState('جارٍ الربط… إعادة محاولة ('+linkAttempts+')');
+ try{
+  if(callRole==='caller'){
+   if(pc.restartIce)try{pc.restartIce();}catch(e){}
+   const offer=await pc.createOffer({iceRestart:true});
+   await pc.setLocalDescription(offer);
+   await api('signalSend',{callId:currentCall,type:'reoffer',data:offer});
+  }else{
+   // المتلقي يطلب إعادة التفاوض من المتصل ويعيد إرسال جوابه،
+   // فتصل الإشارات حتى لو ضاع الجواب أو العرض الأول في الطريق
+   if(lastLocalAnswer)
+    await api('signalSend',{callId:currentCall,type:'reanswer',
+     data:lastLocalAnswer}).catch(()=>{});
+   await api('signalSend',{callId:currentCall,type:'linkRetry',data:null});
+  }
+  flushAllIce();
+ }catch(e){}}
+window.reconnectCall=async()=>{
+ if(!currentCall)return;
+ linkFailed=false;linkStartedAt=Date.now();linkAttempts=0;
+ const b=$('#reconnectBtn');if(b)b.classList.add('hidden');
+ setCallState('جارٍ الربط…');
+ clearInterval(linkWatchTimer);linkWatchTimer=setInterval(linkWatchTick,1000);
+ await retryMediaLink(true);};
+function linkWatchTick(){
+ if(!currentCall||callAnsweredAt){clearInterval(linkWatchTimer);return;}
+ if(maybeConfirmMediaLink())return;
+ const d=linkWatchDecision({elapsedMs:Date.now()-linkStartedAt,
+  attempts:linkAttempts,linked:false});
+ if(d==='retry')retryMediaLink();
+ else if(d==='fail'){
+  clearInterval(linkWatchTimer);linkWatchTimer=null;linkFailed=true;
+  setCallState('تعذر ربط الصوت بين الطرفين — قد تكون الشبكة مقيدة. جرّب إعادة الاتصال أو شبكة أخرى.',false);
+  const b=$('#reconnectBtn');if(b)b.classList.remove('hidden');}}
 function startCallElapsed(){
  const r=callSmEv({type:'answered',callId:currentCall});
  if(!r.ok&&callAnsweredAt){stopRingtone();return;} // العداد مرة واحدة
- callAnsweredAt=callSm.answeredAt||Date.now();stopRingtone();clearInterval(callElapsedTimer);
+ callAnsweredAt=Date.now();stopRingtone();clearInterval(callElapsedTimer);
  androidCallAudio(true);playRemoteSound(false);startRemoteLevel();
  startRemoteWatch();checkRemoteAudio();
  const tick=()=>setCallState('متصل · '+
@@ -4911,6 +5122,13 @@ function showCall(name,video,user){unlockAudio();androidCallAudio(true);
  setCallState(video?'جارٍ تجهيز الكاميرا والميكروفون…':'جارٍ تجهيز الميكروفون…');
  enforceMicChoice();startRemoteWatch();
  applyPipCorner();}
+async function awaitMediaBrief(mediaP){
+ // المسارات تُضاف قبل العرض/الجواب متى أمكن: ننتظر الوسائط المهيأة
+ // من لمسة المستخدم بمهلة قصيرة، وإن تأخرت أكثر تُلصق بـ replaceTrack
+ // وإعادة تفاوض تلقائية دون تعليق المكالمة.
+ if(!mediaP)return;
+ try{await Promise.race([mediaP,
+  new Promise(r=>setTimeout(r,4000))]);}catch(e){}}
 async function glareAccept(j,other,myVideo,mediaP){
  // اتصل الطرفان في اللحظة نفسها: المكالمة الأسبق (من الطرف الآخر)
  // تبقى، ونحن نقبلها فوراً بدل رنين ثانٍ عند كلٍّ منا.
@@ -4942,14 +5160,17 @@ async function glareAccept(j,other,myVideo,mediaP){
    !!(localStream&&localStream.getAudioTracks().length),
    !!(localStream&&localStream.getVideoTracks().length))).catch(()=>{});
  }
+ callRole='callee';
+ await awaitMediaBrief(mediaP);
  await pc.setRemoteDescription(j.offer);
  for(const c of (iceQueue[j.callId]||[])){
   try{await pc.addIceCandidate(c);}catch(e){}}
  delete iceQueue[j.callId];
  const answer=await pc.createAnswer();await pc.setLocalDescription(answer);
+ lastLocalAnswer=answer;
  await api('callRespond',{callId:j.callId,accept:true,answer});
  queueBufferedIce(currentCall);
- clearTimeout(callTimer);startCallElapsed();sync();
+ clearTimeout(callTimer);beginMediaLink();sync();
 }
 async function startCall(video,primed){
  const c=state.chats.find(x=>x.id===activeChat);
@@ -4965,14 +5186,17 @@ async function startCall(video,primed){
  callSmEv({type:'outgoing',peerId:other.id});
  pendingOutgoingTo=other.id;currentCallPeerId=other.id;
  showCall(other.name,video,other);
+ callRole='caller';
  try{preparePc(video);
   const mediaP=getMedia(video,primed);mediaP.catch(()=>{});
   setCallState('جارٍ الاتصال…');
+  await awaitMediaBrief(mediaP);
   const offer=await pc.createOffer();await pc.setLocalDescription(offer);
   const j=await api('callInvite',{to:other.id,video,offer,chatId:c.id});
   pendingOutgoingTo=null;
   if(j.glare){await glareAccept(j,other,video,mediaP);return;}
   currentCall=j.callId;callSmEv({type:'bind',callId:j.callId});
+  replayPendingCallSignals(currentCall);
   setCallState(callBusyStateAr(j.busy,false));
   startRingtone('outgoing');sync();
   queueBufferedIce(currentCall);
@@ -4989,17 +5213,21 @@ async function acceptCall(call,primed){
  const acc=callSmEv({type:'accept',callId:call.id});
  if(!acc.ok)return;
  showCall(call.from.name,call.video,call.from);currentCall=call.id;
+ replayPendingCallSignals(currentCall);
  currentCallPeerId=call.from?call.from.id:null;
+ callRole='callee';
  try{preparePc(call.video);
   const mediaP=getMedia(call.video,primed);mediaP.catch(()=>{});
-  setCallState('جارٍ الاتصال…');
+  setCallState('جارٍ الربط…');
+  await awaitMediaBrief(mediaP);
   await pc.setRemoteDescription(call.offer);
   for(const c of (iceQueue[call.id]||[])){try{await pc.addIceCandidate(c);}catch(e){}}
   delete iceQueue[call.id];
   const answer=await pc.createAnswer();await pc.setLocalDescription(answer);
+  lastLocalAnswer=answer;
   await api('callRespond',{callId:call.id,accept:true,answer});
   flushAllIce();
-  startCallElapsed();
+  beginMediaLink();
  }catch(e){toast('تعذر قبول المكالمة، أعد المحاولة بعد لحظات');
   api('callRespond',{callId:call.id,accept:false}).catch(()=>{});cleanupCall();}
 }
@@ -5040,6 +5268,9 @@ async function flushPendingEnds(){
    Math.max(...remaining.map(x=>x.attempts||0)));
   pendingEndTimer=setTimeout(flushPendingEnds,Math.max(delay,1000));}}
 function cleanupCall(){clearTimeout(callTimer);clearInterval(callElapsedTimer);
+ clearInterval(linkWatchTimer);linkWatchTimer=null;linkStartedAt=0;
+ linkAttempts=0;linkFailed=false;callRole=null;lastLocalAnswer=null;
+ const rb=$('#reconnectBtn');if(rb)rb.classList.add('hidden');
  if(currentCall||ringingCall||callSm.state!=='idle')
   callSmEv({type:'end',callId:currentCall||ringingCall||callSm.callId});
  ringingCall=null;waitingCallId=null;clearCallWakeSafe();
@@ -5512,15 +5743,27 @@ function clearCallWake(){
   window.SparkAndroid.cancelIncomingCall();}catch(e){}
  try{if(window.require)
   window.require('electron').ipcRenderer.send('app:callWakeDone');}catch(e){}}
+function replayPendingCallSignals(callId){
+ const list=pendingCallSignals[callId]||[];
+ if(!list.length)return;
+ delete pendingCallSignals[callId];
+ list.forEach(x=>seenSignalIds.delete(x.id));
+ handleCalls({signals:list});}
 function handleCalls(j){
- (j.signals||[]).filter(s=>{
+ const ordered=(j.signals||[]).slice().sort((a,b)=>
+  ((a.seq||0)-(b.seq||0))||((a.t||0)-(b.t||0)));
+ ordered.filter(s=>{
   if(seenSignalIds.has(s.id))return false;seenSignalIds.add(s.id);
   // تجاهل إشارات مكالمة منتهية/أخرى/مكررة التسلسل (v1.7.1)؛
   // إشارات الغرفة الجماعية والضم تمر لأن معرفها هو الحالي أو المنتظر
   const d=callSmSignalDecision(callSm,s,waitingCallId);
   if(d!=='handle'&&!(groupCallId&&s.callId===groupCallId)&&
      s.type!=='merged'&&s.type!=='glare')return false;
-  return true;}).forEach(async s=>{
+  return true;}).forEach(s=>{
+  // إشارات مرتبة بالتسلسل وتُطبق واحدة تلو الأخرى، فلا يسبق ICE
+  // الجواب ولا تتسابق إعادة التفاوض مع القبول عند تأخر الخادم
+  signalChain=signalChain.then(()=>processCallSignal(s)).catch(()=>{});});
+ async function processCallSignal(s){
   if(s.type==='glare'&&s.callId===currentCall){
    // الطرف الآخر اتصل بنا في اللحظة نفسها: الخادم حسم مكالمتنا
    // الأسبق، وهو يقبلها الآن فلا رنين مزدوج. إن كان عميله قديماً
@@ -5540,8 +5783,9 @@ function handleCalls(j){
       try{await pc.addIceCandidate(c);}catch(e){}}
      delete iceQueue[glareCallId];
      const ans=await pc.createAnswer();await pc.setLocalDescription(ans);
+     lastLocalAnswer=ans;callRole='callee';
      await api('signalSend',{callId:glareCallId,type:'answer',data:ans});
-     clearTimeout(callTimer);startCallElapsed();
+     clearTimeout(callTimer);beginMediaLink();
     }catch(e){}},3500);
    return;}
   if(s.type==='merged'&&s.data&&s.data.roomId){
@@ -5554,21 +5798,50 @@ function handleCalls(j){
   if(groupCallId&&s.callId===groupCallId){
    if(s.type==='peerLeft'){removePeer(s.from);return;}
    await handlePeerSignal(s);return;}
-  if(s.type==='answer'&&pc&&s.callId===currentCall){
-   if(pc.signalingState==='stable')return; // رد مكرر بعد حسم التزامن
+  if(['answer','reoffer','reanswer'].includes(s.type)&&
+     (!pc||s.callId!==currentCall)){
+   // وصلت الإشارة قبل إنشاء الاتصال: تُحفظ وتُطبق عند جاهزيته
+   (pendingCallSignals[s.callId]=pendingCallSignals[s.callId]||[]).push(s);}
+  else if(s.type==='answer'&&pc&&s.callId===currentCall){
+   if(pc.signalingState==='stable'){beginMediaLink();return;}
    await pc.setRemoteDescription(s.data);
    for(const c of (iceQueue[s.callId]||[])){try{await pc.addIceCandidate(c);}catch(e){}}
    delete iceQueue[s.callId];
-   clearTimeout(callTimer);startCallElapsed();}
+   clearTimeout(callTimer);beginMediaLink();}
+  else if(s.type==='reoffer'&&pc&&s.callId===currentCall){
+   // إعادة تفاوض ICE من المتصل دون قطع المكالمة
+   try{
+    if(pc.signalingState!=='stable'&&callRole==='caller')return;
+    await pc.setRemoteDescription(s.data);
+    for(const c of (iceQueue[s.callId]||[])){try{await pc.addIceCandidate(c);}catch(e){}}
+    delete iceQueue[s.callId];
+    const ans2=await pc.createAnswer();await pc.setLocalDescription(ans2);
+    lastLocalAnswer=ans2;
+    await api('signalSend',{callId:s.callId,type:'reanswer',data:ans2});
+    flushAllIce();beginMediaLink();
+   }catch(e){}}
+  else if(s.type==='reanswer'&&pc&&s.callId===currentCall){
+   try{
+    if(pc.signalingState==='have-local-offer'){
+     await pc.setRemoteDescription(s.data);
+     for(const c of (iceQueue[s.callId]||[])){try{await pc.addIceCandidate(c);}catch(e){}}
+     delete iceQueue[s.callId];}
+    beginMediaLink();
+   }catch(e){}}
+  else if(s.type==='linkRetry'&&pc&&s.callId===currentCall){
+   // الطرف الآخر لم يثبت عنده الربط: المتصل يعيد التفاوض فوراً
+   if(callRole==='caller'&&!callAnsweredAt)retryMediaLink(true);
+   else beginMediaLink();}
   else if(s.type==='ice'){if(pc&&s.callId===currentCall&&pc.remoteDescription){
-     try{await pc.addIceCandidate(s.data);}catch(e){}}
+     try{await pc.addIceCandidate(s.data);}catch(e){
+      (iceQueue[s.callId]=iceQueue[s.callId]||[]).push(s.data);}}
    else{(iceQueue[s.callId]=iceQueue[s.callId]||[]).push(s.data);}}
   else if(s.type==='end'&&(s.callId===currentCall||
      s.callId===ringingCall||s.callId===waitingCallId||
      s.callId===callSm.callId)){
    toast('انتهت المكالمة');hideIncomingOverlay();
    ringingCall=null;waitingCallId=null;cleanupCall();sync();}
- });
+ }
  // تحديث مشاركي الغرفة: بلاطات، مغادرون، وحالة الرنين
  if(groupCallId){
   const room=(j.calls||[]).find(c=>c.id===groupCallId);
