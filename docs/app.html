@@ -1,0 +1,2107 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SparkChat</title>
+<style>
+:root{--bg:#0b141a;--panel:#111b21;--panel2:#202c33;--panel3:#182229;--border:#222d34;
+--border2:#2a3942;--text:#e9edef;--muted:#8696a0;--muted2:#aebac1;--accent:#00a884;
+--accent2:#00d9a5;--mine:#005c4b;--link:#53bdeb;--dot:#16242d;--chatbg:#0b141a;
+--msgfont:16px;--auth2:#063b2e}
+html[data-theme=light]{--bg:#efeae2;--panel:#ffffff;--panel2:#f0f2f5;--panel3:#e7f6f0;
+--border:#e9edef;--border2:#d1d7db;--text:#111b21;--muted:#667781;--muted2:#54656f;
+--mine:#d9fdd3;--dot:#d8cfc2;--chatbg:#efeae2;--auth2:#d9fdd3}
+*{box-sizing:border-box;font-family:Tahoma,Arial,sans-serif}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);height:100vh;height:100dvh;height:var(--appH,100dvh);overflow:hidden;position:fixed;inset:0;width:100%}
+button{cursor:pointer;border:0;border-radius:10px;padding:10px 14px;background:var(--accent);color:#fff;font-weight:bold;transition:transform .08s,filter .15s}
+button:active{transform:scale(.96)}button.ghost{background:var(--border2)}button.danger{background:#b3261e}button:disabled{opacity:.45;cursor:default}
+input,textarea,select{width:100%;padding:12px;border-radius:10px;border:1px solid var(--border2);background:var(--panel2);color:var(--text);font-size:16px}
+a{color:var(--link)}.muted{color:var(--muted);font-size:13px}.hidden{display:none!important}
+#auth{height:100%;display:flex;align-items:center;justify-content:center;padding:16px;background:linear-gradient(160deg,var(--bg),var(--auth2))}
+.card{background:var(--panel);border-radius:18px;padding:26px;width:min(430px,100%);box-shadow:0 10px 40px #0008}
+.logo{font-size:44px;text-align:center}.card h1{text-align:center;margin:4px 0;color:var(--accent2)}
+.card label{display:block;margin:14px 0 6px;color:var(--muted2)}.card button{width:100%;margin-top:16px;padding:14px}
+.tabs{display:flex;gap:8px}.tabs button{flex:1;background:var(--panel2)}.tabs button.on{background:var(--accent)}
+#app{height:100%;height:var(--appH,100dvh);display:grid;grid-template-columns:360px 1fr;min-height:0}
+#side{background:var(--panel);border-left:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
+.topbar{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--panel2);min-height:60px;flex:none}
+.avatar{width:44px;height:44px;border-radius:50%;background:var(--accent);display:flex;align-items:center;justify-content:center;font-size:20px;overflow:hidden;flex:none;position:relative}
+.avatar img{width:100%;height:100%;object-fit:cover}.dot{position:absolute;bottom:1px;inset-inline-start:1px;width:12px;height:12px;border-radius:50%;background:#25d366;border:2px solid #111b21}
+.grow{flex:1;min-width:0}.ellipsis{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.iconbtn{background:transparent;font-size:20px;padding:8px;border-radius:50%}.iconbtn:hover{background:var(--border2)}
+#searchBox{padding:10px;flex:none}#chatList{overflow:auto;flex:1;min-height:0}
+.chatItem{display:flex;gap:12px;padding:12px 14px;cursor:pointer;border-bottom:1px solid var(--border);align-items:center}
+.chatItem:hover,.chatItem.on{background:var(--panel2)}.badge{background:#25d366;color:#052e16;border-radius:999px;min-width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:bold;padding:0 6px}
+#main{display:flex;flex-direction:column;min-width:0;min-height:0;height:100%;background:var(--bg);background-image:radial-gradient(#16242d 1px,transparent 1px);background-size:22px 22px}
+#chatView{display:flex;flex-direction:column;flex:1;min-height:0;height:100%}
+#msgs{flex:1 1 auto;min-height:0;overflow:auto;padding:18px 7%;display:flex;flex-direction:column;gap:6px;-webkit-overflow-scrolling:touch}
+.msg{font-size:var(--msgfont);max-width:72%;padding:8px 11px 5px;border-radius:12px;background:var(--panel2);align-self:flex-start;box-shadow:0 1px 2px #0006;word-break:break-word}
+.msg.mine{background:var(--mine);align-self:flex-end}.msg .meta{font-size:11px;color:#a7c4bb;text-align:left;margin-top:3px}
+.msg .sender{color:var(--link);font-size:13px;font-weight:bold}.quote{border-inline-start:4px solid var(--accent2);background:#0004;padding:6px;border-radius:6px;font-size:13px;margin-bottom:5px}
+.msg img,.msg video{max-width:min(340px,70vw);border-radius:10px;display:block}.msg audio{width:min(300px,65vw)}
+.sticker{font-size:64px;background:transparent;box-shadow:none}
+#composer{display:flex;gap:8px;align-items:flex-end;padding:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px));background:var(--panel2);flex:none;position:relative;z-index:5;border-top:1px solid var(--border)}
+#composer textarea{flex:1;min-width:0;resize:none;max-height:120px;border-radius:22px}
+.round{width:48px;height:48px;border-radius:50%;padding:0;font-size:20px;flex:none}
+#emojiBar{display:flex;gap:4px;padding:8px;background:var(--panel3);overflow:auto;flex:none;max-height:120px}#emojiBar button{background:transparent;font-size:24px;padding:5px}
+.modal{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;z-index:50;padding:14px}
+.modal .box{background:var(--panel);border-radius:16px;padding:22px;width:min(520px,100%);max-height:92dvh;overflow:auto}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.listItem{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)}
+#toast{position:fixed;bottom:24px;inset-inline-start:50%;transform:translateX(50%);background:var(--text);color:var(--panel);padding:12px 20px;border-radius:12px;z-index:99;display:none;max-width:92vw;text-align:center}
+#callUi{position:fixed;inset:0;background:#07131a;color:#ffffff;z-index:80;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
+#callName{color:#ffffff;text-shadow:0 1px 8px #000c}
+#callType{color:#cfe3da!important;text-shadow:0 1px 6px #000c}
+#callState{color:#ffffff;font-weight:600;text-shadow:0 1px 6px #000c}
+#callWarn{color:#ffd54f;font-weight:600;text-shadow:0 1px 6px #000c;max-width:92vw;text-align:center}
+#remoteLevelWrap{width:min(300px,80vw);text-align:center;color:#cfe3da;font-size:13px;text-shadow:0 1px 6px #000c}
+#remoteLevel{height:10px;background:#ffffff2a;border-radius:99px;overflow:hidden;margin-top:4px}
+#remoteLevel>div{height:100%;width:0;background:var(--accent2);transition:width .1s}
+#playSoundBtn{z-index:4;background:#b3261e;color:#fff}
+#remoteVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#07131a}
+#localVideo{position:absolute;bottom:110px;inset-inline-end:18px;width:130px;height:180px;object-fit:cover;border-radius:14px;border:2px solid #fff8;z-index:2}
+.callBtns{display:flex;gap:16px;z-index:3}.callBtns button{width:62px;height:62px;border-radius:50%;font-size:24px;padding:0}
+#progressWrap{height:8px;background:var(--border2);border-radius:99px;overflow:hidden;margin:8px 14px}#progressBar{height:100%;width:0;background:var(--accent2);transition:width .2s}
+#empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--muted);gap:10px;text-align:center;padding:20px}
+@media(max-width:760px){#app{grid-template-columns:1fr}#main{display:none}#app.chatOpen #side{display:none}#app.chatOpen #main{display:flex}
+#msgs{padding:14px 4%}.msg{max-width:86%}#backBtn{display:inline-block!important}
+#composer{gap:5px;padding-inline:6px}.round{width:42px;height:42px;font-size:18px}}
+#backBtn{display:none}
+
+.spinner{width:34px;height:34px;border-radius:50%;border:4px solid var(--border2);border-top-color:var(--accent2);animation:spin .8s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+#loading{position:fixed;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;pointer-events:none}
+#loading .pill{display:flex;gap:14px;align-items:center;background:var(--panel)ee;border:1px solid var(--border2);border-radius:16px;padding:16px 22px;box-shadow:0 10px 40px #000a;font-weight:bold}
+.phoneRow{display:flex;gap:8px;direction:ltr}.phoneRow select{flex:1.15;min-width:0}.phoneRow input{flex:1.6;min-width:0}
+.msg.system{align-self:center;background:var(--panel3);color:var(--muted2);font-size:13px;text-align:center;border-radius:10px;padding:6px 14px}
+.callRing{width:150px;height:150px;border-radius:50%;display:flex;align-items:center;justify-content:center;position:relative;margin:auto}
+.callRing::before{content:'';position:absolute;inset:0;border-radius:50%;border:5px solid #ffffff22;border-top-color:var(--accent2);animation:spin .9s linear infinite}
+.callRing.noSpin::before{animation:none;border-top-color:#ffffff22}
+.callRing img{width:128px;height:128px;border-radius:50%;object-fit:cover}
+#callAvatar{font-size:76px;line-height:1}
+#pinnedBar{padding:8px 14px;background:var(--panel3);border-bottom:1px solid var(--border);cursor:pointer;font-size:14px}
+#readyBanner{margin:10px;padding:12px;border-radius:12px;background:var(--panel3);border:1px solid var(--border2)}
+.reactions{display:flex;gap:4px;margin-top:4px;flex-wrap:wrap}
+.reactions span{background:#0003;border-radius:999px;padding:1px 8px;font-size:13px}
+.msg.pending{opacity:.75}.msg .fail{color:#ff8a80;cursor:pointer;font-weight:bold}
+#lockOverlay{position:fixed;inset:0;z-index:200;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:16px}
+.meter{height:12px;background:var(--border2);border-radius:99px;overflow:hidden}
+.meter>div{height:100%;width:0;background:var(--accent2);transition:width .08s}
+.swatch{width:38px;height:38px;border-radius:50%;padding:0;border:3px solid transparent}
+.swatch.on{border-color:var(--text)}
+.sect{border-top:1px solid var(--border);margin-top:16px;padding-top:12px}
+.sect h4{margin:0 0 10px}
+</style></head><body>
+<div id="auth">
+ <div class="card">
+  <div class="logo">⚡💬</div><h1>SparkChat</h1>
+  <p class="muted" style="text-align:center">شات واتصال صوت وصورة برقم جوالك</p>
+  <div id="serverBox" class="hidden"><label>رابط خادم SparkChat (يُلصق مرة واحدة)</label>
+   <input id="serverUrl" dir="ltr" placeholder="https://script.google.com/macros/s/.../exec">
+   <button id="saveServer">حفظ الرابط</button></div>
+  <div class="tabs"><button id="tabLogin" class="on">تسجيل الدخول</button><button id="tabReg">حساب جديد</button></div>
+  <div id="regFields" class="hidden"><label>الاسم</label><input id="regName" autocomplete="name"></div>
+  <label>رقم الجوال (دون المفتاح الدولي)</label>
+  <div class="phoneRow"><select id="countryCode" title="الدولة"></select>
+  <input id="phone" dir="ltr" inputmode="tel" placeholder="530583702" autocomplete="username"></div>
+  <label>كلمة المرور</label><input id="password" type="password" autocomplete="current-password">
+  <label style="display:flex;gap:8px;align-items:center"><input id="remember" type="checkbox" checked style="width:auto"> تذكّرني على هذا الجهاز</label>
+  <button id="authBtn">دخول</button>
+  <p class="muted">لا يوجد تحقق SMS: رقم الجوال معرّف حسابك وكلمة المرور حمايتك، فاخترها قوية ولا تشاركها.</p>
+  <p class="muted" id="verLine"></p>
+  <p class="muted" id="serverLine" dir="ltr" style="font-size:11px;word-break:break-all"></p>
+ </div>
+</div>
+
+<div id="app" class="hidden">
+ <aside id="side">
+  <div class="topbar"><div class="avatar" id="myAvatar">⚡</div>
+   <div class="grow"><div id="myName" class="ellipsis" style="font-weight:bold"></div><div id="myPhone" class="muted" dir="ltr" style="text-align:right"></div></div>
+   <button class="iconbtn" id="friendsBtn" title="الأصدقاء وطلبات الصداقة">👥<span id="reqBadge"></span></button>
+   <button class="iconbtn" id="groupBtn" title="مجموعة جديدة">➕</button>
+   <button class="iconbtn" id="profileBtn" title="الملف الشخصي والإعدادات">⚙️</button></div>
+  <div id="searchBox"><input id="chatSearch" placeholder="🔎 بحث شامل في المحادثات والرسائل"></div>
+  <div id="readyBanner" class="hidden"></div>
+  <div id="chatList"></div>
+ </aside>
+ <main id="main">
+  <div id="empty"><div style="font-size:70px">⚡💬</div><h2>SparkChat</h2>
+   <p>اختر محادثة، أو أضف صديقاً برقم جواله من زر 👥</p></div>
+  <div id="chatView" class="hidden">
+   <div class="topbar"><button class="iconbtn" id="backBtn">➡️</button><div class="avatar" id="chatAvatar">💬</div>
+    <div class="grow"><div id="chatTitle" class="ellipsis" style="font-weight:bold"></div><div id="chatSub" class="muted ellipsis"></div></div>
+    <button class="iconbtn" id="searchMsgBtn" title="بحث في المحادثة">🔎</button>
+    <button class="iconbtn" id="voiceCallBtn" title="اتصال صوتي">📞</button>
+    <button class="iconbtn" id="videoCallBtn" title="اتصال فيديو">📹</button>
+    <button class="iconbtn" id="chatMenuBtn" title="خيارات المحادثة">⋮</button></div>
+   <div id="progressWrap" class="hidden"><div id="progressBar"></div></div>
+   <div id="pinnedBar" class="hidden"></div>
+   <div id="msgs"></div>
+   <div id="replyBar" class="hidden" style="padding:8px 14px;background:var(--panel3)"></div>
+   <div id="emojiBar" class="hidden"></div>
+   <div id="composer">
+    <button class="round ghost" id="emojiBtn" title="إيموجي وملصقات">😊</button>
+    <button class="round ghost" id="attachBtn" title="إرفاق ملف بجميع الأنواع حتى 8 ميغابايت">📎</button>
+    <input type="file" id="fileInput" class="hidden">
+    <textarea id="msgText" rows="1" placeholder="اكتب رسالة"></textarea>
+    <button class="round ghost" id="scheduleBtn" title="جدولة إرسال">⏰</button>
+    <button class="round" id="sendBtn" title="إرسال">➤</button>
+    <button class="round ghost" id="voiceBtn" title="رسالة صوتية">🎤</button>
+   </div>
+  </div>
+ </main>
+</div>
+<div id="lockOverlay" class="hidden"><div class="card" style="text-align:center">
+ <div class="logo">🔒</div><h1 style="font-size:24px">SparkChat مقفل</h1>
+ <p class="muted">أدخل الرقم السري لفتح التطبيق على هذا الجهاز</p>
+ <input id="lockPin" type="password" inputmode="numeric" placeholder="الرقم السري" style="text-align:center">
+ <button id="lockBtn">فتح</button><p class="muted" id="lockMsg"></p></div></div>
+<div id="modalRoot"></div><div id="toast"></div>
+<div id="loading" class="hidden"><div class="pill"><div class="spinner"></div><span id="loadingText">جارٍ التحميل…</span></div></div>
+<div id="callUi" class="hidden">
+ <video id="remoteVideo" autoplay playsinline></video>
+ <video id="localVideo" autoplay playsinline muted></video>
+ <div style="z-index:3;text-align:center">
+ <div class="callRing" id="callRing"><div id="callAvatar">👤</div></div>
+ <h2 id="callName"></h2><p id="callType" class="muted"></p>
+ <p id="callState">جارٍ الاتصال…</p>
+ <div id="remoteLevelWrap" class="hidden">صوت الطرف الآخر<div id="remoteLevel"><div id="remoteLevelBar"></div></div></div>
+ <p id="callWarn" class="hidden"></p>
+ <button id="playSoundBtn" class="hidden" onclick="playRemoteSound(true)">🔊 تشغيل الصوت</button></div>
+ <div class="callBtns">
+  <button id="muteBtn" class="ghost" title="كتم المايك">🎤</button>
+  <button id="camBtn" class="ghost" title="إيقاف الكاميرا">📹</button>
+  <button id="switchCamBtn" class="ghost" title="تبديل الكاميرا">🔄</button>
+  <button id="speakerBtn" class="ghost" title="مكبر الصوت">🔊</button>
+  <button id="endCallBtn" class="danger" title="إنهاء">📞</button>
+ </div>
+</div>
+<script>
+'use strict';
+const VERSION='1.4.0', MAX_FILE=8*1024*1024;
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// SERVER-LOGIC-START
+// رابط الخدمة الحقيقي يحقنه الخادم عند تقديم الصفحة (Apps Script template).
+// في نسخة سطح المكتب يبقى النص الحرفي كما هو فيُتجاهل لأنه ليس رابطاً صحيحاً.
+const INJECTED_SERVER='<?= serverUrl ?>';
+// صفحة الويب/آيفون المستقلة على GitHub Pages (نطاقها مباشرة لا داخل
+// iframe من googleusercontent الذي يحجب الكاميرا/الميكروفون في Safari)،
+// وتتصل بخادم Apps Script الثابت نفسه كواجهة API فقط.
+const WEB_APP_URL='https://ahmedsbra.github.io/sparkchat-releases/app.html';
+const DEFAULT_SERVER='https://script.google.com/macros/s/AKfycbzh0_zTYgIj4DzRB4NWSTNtSh2SYRCAhd3GXGY65NVd98bTls5aJ6j-Bt3yOxKgicvugw/exec';
+function validServerUrl(u){
+ try{
+  const x=new URL(String(u||'').trim());
+  if(x.hostname==='script.googleusercontent.com')return '';
+  if(/\/macros\/echo\b/.test(x.pathname))return '';
+  if(x.hostname==='script.google.com'&&
+     !/^\/macros\/s\/[^/]+\/(exec|dev)$/.test(x.pathname))return '';
+  const local=x.hostname==='localhost'||x.hostname==='127.0.0.1';
+  if(x.protocol!=='https:'&&!(local&&x.protocol==='http:'))return '';
+  return x.href.replace(/\/$/,'');
+ }catch(e){return '';}}
+function resolveServerUrl(o){
+ const injected=validServerUrl(o.injected);
+ if(injected)return injected;
+ const param=validServerUrl(o.param);
+ if(param)return param;
+ const stored=validServerUrl(o.stored);
+ if(stored)return stored;
+ if(o.protocol==='https:'&&o.hostname==='script.google.com')
+  return validServerUrl(o.origin+o.pathname);
+ // صفحة GitHub Pages وسطح المكتب: الخادم الثابت نفسه افتراضياً.
+ return validServerUrl(DEFAULT_SERVER);}
+// طلب API بسيط CORS: POST بنوع text/plain دون ترويسات مخصصة فلا
+// preflight، والمتصفح يتبع إعادة توجيه Apps Script تلقائياً.
+function apiRequestInit(action,data,token){
+ return {method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+  body:JSON.stringify({action,token,...(data||{})})};}
+// SERVER-LOGIC-END
+// UPDATE-LOGIC-START
+// تحديث الويب/آيفون عند الفتح: مقارنة رقمية بالإصدارات (لا نصية،
+// فـ1.10 أحدث من 1.9) وإعادة تحميل واحدة بوسيط كسر تخزين عند اختلاف
+// إصدار الخادم عن العميل، بحارس جلسة يمنع حلقة إعادة التحميل.
+function compareSemver(a,b){
+ const pa=String(a||'').split('.').map(x=>parseInt(x,10)||0);
+ const pb=String(b||'').split('.').map(x=>parseInt(x,10)||0);
+ for(let i=0;i<3;i++){if((pa[i]||0)!==(pb[i]||0))return (pa[i]||0)-(pb[i]||0);}
+ return 0;}
+function decideWebReload(clientVersion,serverVersion,guardedFor){
+ if(!serverVersion||compareSemver(serverVersion,clientVersion)<=0)return 'none';
+ if(guardedFor===serverVersion)return 'guarded';
+ return 'reload';}
+function cacheBustUrl(href,version,now){
+ try{const u=new URL(href);u.searchParams.set('v',version);
+  u.searchParams.set('t',String(now));return u.href;}
+ catch(e){return href;}}
+// UPDATE-LOGIC-END
+let server=resolveServerUrl({injected:INJECTED_SERVER,
+ param:new URLSearchParams(location.search).get('server'),
+ stored:localStorage.getItem('sparkServer')||'',
+ protocol:location.protocol,hostname:location.hostname,
+ origin:location.origin,pathname:location.pathname});
+if(server)localStorage.setItem('sparkServer',server);
+else localStorage.removeItem('sparkServer');
+let token=localStorage.getItem('sparkToken')||'', me=null, state=null, activeChat=null, replyTo=null;
+let mode='login', pollTimer=null, lastMsgCount={}, audioCtx=null;
+let syncing=false, sinceSignal=Date.now()-2000; const seenSignalIds=new Set();
+let lastSyncMsg=0; const avatarCache={}; let pendingMsgs=[]; const translations={};
+let ackedCalls=new Set();
+
+// PHONE-LOGIC-START
+const COUNTRIES=[
+ ['966','السعودية','🇸🇦'],['20','مصر','🇪🇬'],['971','الإمارات','🇦🇪'],['965','الكويت','🇰🇼'],
+ ['974','قطر','🇶🇦'],['973','البحرين','🇧🇭'],['968','عُمان','🇴🇲'],['962','الأردن','🇯🇴'],
+ ['961','لبنان','🇱🇧'],['963','سوريا','🇸🇾'],['964','العراق','🇮🇶'],['967','اليمن','🇾🇪'],
+ ['970','فلسطين','🇵🇸'],['218','ليبيا','🇱🇾'],['216','تونس','🇹🇳'],['213','الجزائر','🇩🇿'],
+ ['212','المغرب','🇲🇦'],['249','السودان','🇸🇩'],['222','موريتانيا','🇲🇷'],['252','الصومال','🇸🇴'],
+ ['253','جيبوتي','🇩🇯'],['269','جزر القمر','🇰🇲'],
+ ['1','أمريكا','🇺🇸'],['1','كندا','🇨🇦'],['44','بريطانيا','🇬🇧'],['49','ألمانيا','🇩🇪'],
+ ['33','فرنسا','🇫🇷'],['39','إيطاليا','🇮🇹'],['34','إسبانيا','🇪🇸'],['31','هولندا','🇳🇱'],
+ ['46','السويد','🇸🇪'],['90','تركيا','🇹🇷'],['7','روسيا','🇷🇺'],['7','كازاخستان','🇰🇿'],
+ ['91','الهند','🇮🇳'],['92','باكستان','🇵🇰'],['880','بنغلاديش','🇧🇩'],['62','إندونيسيا','🇮🇩'],
+ ['60','ماليزيا','🇲🇾'],['63','الفلبين','🇵🇭'],['86','الصين','🇨🇳'],['81','اليابان','🇯🇵'],
+ ['82','كوريا الجنوبية','🇰🇷'],['61','أستراليا','🇦🇺'],['55','البرازيل','🇧🇷'],['52','المكسيك','🇲🇽'],
+ ['27','جنوب أفريقيا','🇿🇦'],['234','نيجيريا','🇳🇬'],['254','كينيا','🇰🇪'],['251','إثيوبيا','🇪🇹'],
+ ['98','إيران','🇮🇷'],['93','أفغانستان','🇦🇫'],['977','نيبال','🇳🇵'],['94','سريلانكا','🇱🇰'],
+ ['66','تايلاند','🇹🇭'],['84','فيتنام','🇻🇳'],['65','سنغافورة','🇸🇬'],['64','نيوزيلندا','🇳🇿'],
+ ['353','أيرلندا','🇮🇪'],['41','سويسرا','🇨🇭'],['43','النمسا','🇦🇹'],['32','بلجيكا','🇧🇪'],
+ ['47','النرويج','🇳🇴'],['45','الدنمارك','🇩🇰'],['358','فنلندا','🇫🇮'],['48','بولندا','🇵🇱'],
+ ['30','اليونان','🇬🇷'],['351','البرتغال','🇵🇹'],['380','أوكرانيا','🇺🇦'],['40','رومانيا','🇷🇴'],
+ ['36','المجر','🇭🇺'],['420','التشيك','🇨🇿'],['54','الأرجنتين','🇦🇷'],['56','تشيلي','🇨🇱'],
+ ['57','كولومبيا','🇨🇴'],['51','بيرو','🇵🇪'],['58','فنزويلا','🇻🇪']];
+function normDigits(s){return String(s??'')
+ .replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+ .replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+ .replace(/[\s\-()]/g,'');}
+function detectCountry(digits){
+ const codes=[...new Set(COUNTRIES.map(c=>c[0]))].sort((a,b)=>b.length-a.length);
+ for(const code of codes)
+  if(digits.startsWith(code)&&digits.length-code.length>=4)
+   return {code,local:digits.slice(code.length).replace(/^0+/,'')};
+ return null;}
+function parsePhoneInput(raw,selectedCode){
+ const s=normDigits(raw);const sel=String(selectedCode||'966').replace(/\D/g,'');
+ let code=sel,local='';
+ if(s.startsWith('+')||s.startsWith('00')){
+  const digits=s.startsWith('+')?s.slice(1):s.slice(2);
+  if(!/^\d+$/.test(digits))return {ok:false,error:'أدخل رقم جوال صحيحاً'};
+  const det=detectCountry(digits);
+  if(det){code=det.code;local=det.local;}
+  else if(digits.length>=8&&digits.length<=15)return {ok:true,intl:'+'+digits,code:'',local:digits};
+  else return {ok:false,error:'أدخل رقم جوال صحيحاً'};
+ }else{
+  if(!/^\d+$/.test(s))return {ok:false,error:'أدخل رقم جوالك دون المفتاح الدولي'};
+  if(sel&&s.startsWith(sel)&&s.length>11&&s.length-sel.length>=7){
+   code=sel;local=s.slice(sel.length).replace(/^0+/,'');}
+  else local=s.replace(/^0+/,'');
+ }
+ if(local.length<4)return {ok:false,error:'أدخل رقم جوالك كاملاً دون المفتاح الدولي'};
+ const total=code+local;
+ if(total.length<8||total.length>15)
+  return {ok:false,error:'طول الرقم غير صحيح، راجع الدولة والرقم'};
+ return {ok:true,intl:'+'+total,code,local};}
+function splitIntl(phone){
+ const digits=normDigits(phone).replace(/^\+/,'').replace(/^00/,'');
+ const det=detectCountry(digits);
+ return det?{code:det.code,local:det.local}:{code:'966',local:digits};}
+function toArabicDigits(s){return String(s).replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]);}
+function fmtDuration(sec){
+ sec=Math.max(0,Math.round(Number(sec)||0));
+ const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;
+ const mm=h?String(m).padStart(2,'0'):String(m),ss=String(s).padStart(2,'0');
+ return (h?h+':':'')+mm+':'+ss;}
+// PHONE-LOGIC-END
+// REMEMBER-LOGIC-START
+function rememberEncode(obj,key){
+ const bytes=new TextEncoder().encode(JSON.stringify(obj));
+ const kb=new TextEncoder().encode(String(key||'spark'));
+ let sum=0;const out=new Uint8Array(bytes.length);
+ for(let i=0;i<bytes.length;i++){out[i]=bytes[i]^kb[i%kb.length]^(i&0xff);sum=(sum+bytes[i])&0xffff;}
+ let bin='';out.forEach(b=>bin+=String.fromCharCode(b));
+ return 'v1.'+sum.toString(16)+'.'+btoa(bin);}
+function rememberDecode(str,key){
+ try{
+  const parts=String(str||'').split('.');if(parts[0]!=='v1'||parts.length!==3)return null;
+  const bin=atob(parts[2]);const kb=new TextEncoder().encode(String(key||'spark'));
+  const out=new Uint8Array(bin.length);let sum=0;
+  for(let i=0;i<bin.length;i++){out[i]=bin.charCodeAt(i)^kb[i%kb.length]^(i&0xff);sum=(sum+out[i])&0xffff;}
+  if(sum.toString(16)!==parts[1])return null;
+  return JSON.parse(new TextDecoder().decode(out));
+ }catch(e){return null;}}
+function deviceKey(store){
+ let k=store.getItem('sparkDeviceKey');
+ if(!k){k='';const a=new Uint8Array(24);
+  if(typeof crypto!=='undefined'&&crypto.getRandomValues)crypto.getRandomValues(a);
+  else for(let i=0;i<a.length;i++)a[i]=Math.floor(Math.random()*256);
+  a.forEach(b=>k+=b.toString(16).padStart(2,'0'));
+  store.setItem('sparkDeviceKey',k);}
+ return k;}
+function saveRemember(store,data){
+ store.setItem('sparkRemember',rememberEncode(data,deviceKey(store)));}
+function loadRemember(store){
+ const raw=store.getItem('sparkRemember');
+ return raw?rememberDecode(raw,deviceKey(store)):null;}
+function clearRemember(store){store.removeItem('sparkRemember');}
+// نسخة احتياطية للحفظ: على iOS قد يُمسح localStorage لنطاق
+// googleusercontent بقيود ITP أو مسح Safari، فنحفظ نسخة في كوكيز
+// وIndexedDB مع مفتاح الجهاز نفسه حتى تُستعاد بعد المسح.
+function rememberBackupEncode(store,data){
+ return rememberEncode({k:deviceKey(store),
+  v:rememberEncode(data,deviceKey(store))},'spark-backup-v1');}
+function rememberBackupDecode(str){
+ const outer=rememberDecode(str,'spark-backup-v1');
+ if(!outer||!outer.k||!outer.v)return null;
+ return rememberDecode(outer.v,outer.k);}
+function startupAuthDecision(saved){
+ if(saved&&saved.token)return 'token';
+ if(saved&&saved.phone&&saved.password)return 'password';
+ return 'manual';}
+function isSessionExpiredError(e){
+ return !!e&&/انتهت الجلسة/.test(e.message||'');}
+// REMEMBER-LOGIC-END
+// RETRY-LOGIC-START
+const RETRYABLE={login:1,register:1,sync:1,searchUser:1,markRead:1,typing:1,
+ version:1,fileDownload:1,callLog:1,callEnd:1,searchMessages:1,react:1,callAck:1,matchContacts:1};
+function isBusyError(e){
+ return !!e&&(/مشغول|تعذر الاتصال بالخادم/.test(e.message||'')||e.name==='TypeError'||
+  /Failed to fetch|NetworkError|Load failed/i.test(e.message||''));}
+async function withBusyRetry(action,attempt,onRetry,sleepFn){
+ const sleep=sleepFn||(ms=>new Promise(r=>setTimeout(r,ms)));
+ const waits=RETRYABLE[action]?[2000,4000]:[];
+ for(let i=0;;i++){
+  try{return await attempt();}
+  catch(e){
+   if(i>=waits.length||!isBusyError(e))throw e;
+   if(onRetry)onRetry(i+1);
+   await sleep(waits[i]);}}}
+// RETRY-LOGIC-END
+// RING-LOGIC-START
+const SPARK_RINGTONE_URL='https://raw.githubusercontent.com/ahmedsbra/sparkchat-releases/main/assets/spark_ton.mp3';
+const RINGTONES=[
+ {id:'spark',name:'نغمة SparkChat الأساسية',url:SPARK_RINGTONE_URL,
+  notes:[[880,.35,0],[880,.35,.55],[880,.35,1.1]],period:2.2},
+ {id:'classic',name:'كلاسيكية',notes:[[880,.35,0],[880,.35,.55],[880,.35,1.1]],period:2.2},
+ {id:'calm',name:'هادئة',notes:[[523,.5,0],[659,.5,.6],[784,.7,1.2]],period:2.6},
+ {id:'cheerful',name:'مرحة',notes:[[784,.18,0],[988,.18,.25],[1175,.18,.5],[988,.3,.75]],period:1.8},
+ {id:'digital',name:'رقمية',notes:[[1047,.12,0],[1047,.12,.2],[1047,.12,.4],[1319,.25,.65]],period:1.7}];
+function pickRingtone(id){return RINGTONES.find(r=>r.id===id)||RINGTONES[0];}
+// RING-LOGIC-END
+// THEME-LOGIC-START
+const ACCENTS=[
+ {id:'green',name:'أخضر',accent:'#00a884',accent2:'#00d9a5',mine:'#005c4b',mineLight:'#d9fdd3'},
+ {id:'blue',name:'أزرق',accent:'#1976d2',accent2:'#53bdeb',mine:'#0d47a1',mineLight:'#d3e5fd'},
+ {id:'purple',name:'بنفسجي',accent:'#7b1fa2',accent2:'#ce93d8',mine:'#4a148c',mineLight:'#f3e5f5'},
+ {id:'orange',name:'برتقالي',accent:'#e65100',accent2:'#ffb74d',mine:'#bf360c',mineLight:'#ffe0b2'},
+ {id:'pink',name:'وردي',accent:'#c2185b',accent2:'#f48fb1',mine:'#880e4f',mineLight:'#f8bbd0'},
+ {id:'teal',name:'فيروزي',accent:'#00838f',accent2:'#4dd0e1',mine:'#006064',mineLight:'#b2ebf2'}];
+const CHAT_BGS=[
+ {id:'dots',name:'نقاط',dark:'#0b141a',light:'#efeae2'},
+ {id:'plain',name:'سادة',dark:'#111b21',light:'#ffffff'},
+ {id:'night',name:'ليلي',dark:'#07131a',light:'#e3f2fd'},
+ {id:'sand',name:'رملي',dark:'#1a160f',light:'#f5ecd7'}];
+function resolveThemeMode(mode,systemDark){
+ if(mode==='light'||mode==='dark')return mode;
+ return systemDark?'dark':'light';}
+function pickAccent(id){return ACCENTS.find(a=>a.id===id)||ACCENTS[0];}
+function pickChatBg(id){return CHAT_BGS.find(a=>a.id===id)||CHAT_BGS[0];}
+function themeVars(pref,systemDark){
+ const mode=resolveThemeMode(pref&&pref.mode,systemDark);
+ const acc=pickAccent(pref&&pref.accent),bg=pickChatBg(pref&&pref.bg);
+ return {mode,vars:{'--accent':acc.accent,'--accent2':acc.accent2,
+  '--mine':mode==='light'?acc.mineLight:acc.mine,
+  '--chatbg':mode==='light'?bg.light:bg.dark,
+  '--msgfont':((pref&&pref.font)||16)+'px'}};}
+// THEME-LOGIC-END
+// SYNC-LOGIC-START
+function mergeSyncState(prev,next,avatarCache){
+ if(!prev||!next.incremental)return next;
+ const prevChats={};(prev.chats||[]).forEach(c=>prevChats[c.id]=c);
+ const removed=new Set(next.removedIds||[]);
+ next.chats=(next.chats||[]).map(c=>{
+  const old=prevChats[c.id];
+  if(!old)return c;
+  const byId={};
+  (old.messages||[]).forEach(m=>{if(!removed.has(m.id))byId[m.id]=m;});
+  (c.messages||[]).forEach(m=>{byId[m.id]=m;});
+  c.messages=Object.values(byId).sort((a,b)=>a.t-b.t).slice(-200);
+  return c;});
+ // صور محفوظة محلياً تملأ ما لم يُرسل في المزامنة التزايدية
+ const fill=u=>{if(u&&!u.avatar&&avatarCache[u.id]&&
+   avatarCache[u.id].ver===(u.avatarVer||0))u.avatar=avatarCache[u.id].avatar;};
+ (next.friends||[]).forEach(fill);(next.blocks||[]).forEach(fill);
+ (next.requests||[]).forEach(r=>fill(r.user));
+ (next.chats||[]).forEach(c=>(c.members||[]).forEach(fill));
+ fill(next.me);
+ return next;}
+function syncWatermark(chats,current){
+ let w=current||0;
+ (chats||[]).forEach(c=>(c.messages||[]).forEach(m=>{
+  w=Math.max(w,m.t||0,m.updatedAt||0);}));
+ return w;}
+function avatarVersOf(state){
+ const o={};const put=u=>{if(u)o[u.id]=u.avatarVer||0;};
+ if(!state)return o;
+ put(state.me);(state.friends||[]).forEach(put);(state.blocks||[]).forEach(put);
+ (state.requests||[]).forEach(r=>put(r.user));
+ (state.chats||[]).forEach(c=>(c.members||[]).forEach(put));
+ return o;}
+// SYNC-LOGIC-END
+// PIN-LOGIC-START
+function pinHash(pin,salt){
+ let h=0x811c9dc5;const str=String(salt||'')+':'+String(pin||'');
+ for(let round=0;round<2000;round++)
+  for(let i=0;i<str.length;i++){h^=str.charCodeAt(i)+round;h=(h*0x01000193)>>>0;}
+ return h.toString(16);}
+function checkPin(pin,stored){
+ if(!stored)return true;
+ const parts=String(stored).split('.');
+ return parts.length===2&&pinHash(pin,parts[0])===parts[1];}
+// PIN-LOGIC-END
+// CONTACTS-LOGIC-START
+// اكتشاف الأصدقاء من سجل أرقام الهاتف — بإذن صاحب الهاتف فقط.
+// لا يُقرأ السجل قبل منح الإذن، ولا تُرسل الأرقام نفسها إلى الخادم:
+// تُطبَّع محلياً وتُرسل بصمات SHA-256 فقط، ولا تُحفظ نسخة من السجل
+// لا على الخادم ولا على الجهاز (النتائج في ذاكرة الصفحة فقط).
+function sha256Hex(ascii){
+ const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,
+  0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,
+  0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,
+  0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+  0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,
+  0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,
+  0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,
+  0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+  0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,
+  0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,
+  0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+ let h=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,
+        0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+ const bytes=[];const s=String(ascii);
+ for(let i=0;i<s.length;i++)bytes.push(s.charCodeAt(i)&0xff);
+ const bitLen=bytes.length*8;
+ bytes.push(0x80);
+ while(bytes.length%64!==56)bytes.push(0);
+ for(let i=7;i>=0;i--)bytes.push(Math.floor(bitLen/Math.pow(2,i*8))&0xff);
+ const rr=(x,n)=>(x>>>n)|(x<<(32-n));
+ for(let b=0;b<bytes.length;b+=64){
+  const w=new Array(64);
+  for(let i=0;i<16;i++)w[i]=(bytes[b+i*4]<<24)|(bytes[b+i*4+1]<<16)|
+   (bytes[b+i*4+2]<<8)|bytes[b+i*4+3];
+  for(let i=16;i<64;i++){
+   const s0=rr(w[i-15],7)^rr(w[i-15],18)^(w[i-15]>>>3);
+   const s1=rr(w[i-2],17)^rr(w[i-2],19)^(w[i-2]>>>10);
+   w[i]=(w[i-16]+s0+w[i-7]+s1)|0;}
+  let[a,bb,c,d,e,f,g,hh]=h;
+  for(let i=0;i<64;i++){
+   const S1=rr(e,6)^rr(e,11)^rr(e,25);
+   const ch=(e&f)^(~e&g);
+   const t1=(hh+S1+ch+K[i]+w[i])|0;
+   const S0=rr(a,2)^rr(a,13)^rr(a,22);
+   const maj=(a&bb)^(a&c)^(bb&c);
+   const t2=(S0+maj)|0;
+   hh=g;g=f;f=e;e=(d+t1)|0;d=c;c=bb;bb=a;a=(t1+t2)|0;}
+  h=[(h[0]+a)|0,(h[1]+bb)|0,(h[2]+c)|0,(h[3]+d)|0,
+     (h[4]+e)|0,(h[5]+f)|0,(h[6]+g)|0,(h[7]+hh)|0];}
+ return h.map(x=>(x>>>0).toString(16).padStart(8,'0')).join('');}
+function normalizeContactPhone(raw,defaultCode){
+ let s=String(raw??'').trim();
+ // أزل التحويلة الداخلية إن وُجدت (ext / , / ;)
+ s=s.split(/[,;]/)[0].replace(/(?:ext\.?|x|تحويلة)\s*\d+$/i,'').trim();
+ if(!s||/[*#]/.test(s))return '';
+ const p=parsePhoneInput(s,String(defaultCode||'966'));
+ return p.ok?p.intl:'';}
+function dedupeContacts(list,defaultCode){
+ const byPhone=new Map();
+ for(const item of (list||[])){
+  if(byPhone.size>=5000)break;
+  const names=Array.isArray(item&&item.name)?item.name:[item&&item.name];
+  const name=String(names.find(x=>x)||'').trim().slice(0,80);
+  const tels=Array.isArray(item&&item.tel)?item.tel
+   :[item&&(item.tel??item.phone??item.number)];
+  for(const tel of tels){
+   const phone=normalizeContactPhone(tel,defaultCode);
+   if(phone&&!byPhone.has(phone))byPhone.set(phone,{name:name||phone,phone});}}
+ return [...byPhone.values()];}
+function buildMatchPayload(contacts){
+ // الحمولة المرسلة للخادم: بصمات فقط، لا أسماء ولا أرقام.
+ const byHash={};const hashes=[];
+ for(const c of contacts){
+  const h=sha256Hex(c.phone);
+  if(!byHash[h]){byHash[h]=c;hashes.push(h);}}
+ return {hashes,byHash};}
+function chunkHashes(hashes,size){
+ const n=Math.max(1,Math.min(Number(size)||1000,1000));const out=[];
+ for(let i=0;i<hashes.length;i+=n)out.push(hashes.slice(i,i+n));
+ return out;}
+function splitContactResults(contacts,matches,byHash){
+ const matchedPhones=new Set();const matched=[];
+ for(const m of (matches||[])){
+  const contact=byHash[m.hash];
+  if(!contact)continue;
+  matchedPhones.add(contact.phone);
+  matched.push({contact,match:m});}
+ const invite=contacts.filter(c=>!matchedPhones.has(c.phone));
+ return {matched,invite};}
+function inviteText(myName,serverUrl){
+ return '⚡ جرّب معي SparkChat — برنامج شات واتصال صوت وصورة برقم الجوال.\n'
+  +'افتح الرابط وسجّل برقم جوالك، ثم ابحث عني وأضفني صديقاً'
+  +(myName?(' — '+myName):'')+'\n'+serverUrl;}
+function inviteLinks(phone,text){
+ const digits=String(phone||'').replace(/\D/g,'');
+ const enc=encodeURIComponent(text||'');
+ return {whatsapp:'https://wa.me/'+digits+'?text='+enc,
+  sms:'sms:'+String(phone||'')+'?&body='+enc};}
+function contactsSupport(env){
+ if(env&&env.androidBridge)return 'android';
+ if(env&&env.picker)return 'picker';
+ return 'unsupported';}
+// CONTACTS-LOGIC-END
+function loadThemePref(){try{return JSON.parse(localStorage.getItem('sparkTheme')||'{}');}catch(e){return {};}}
+function applyTheme(){
+ const pref=loadThemePref();
+ const systemDark=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches;
+ const t=themeVars(pref,systemDark);
+ document.documentElement.dataset.theme=t.mode;
+ Object.entries(t.vars).forEach(([k,v])=>
+  document.documentElement.style.setProperty(k,v));}
+applyTheme();
+
+// LAYOUT-LOGIC-START
+// ارتفاع التطبيق من visualViewport (يتقلص مع لوحة مفاتيح آيفون)
+// لا من 100vh وحده، حتى يبقى شريط الكتابة فوق لوحة المفاتيح دائماً.
+function pickViewportHeight(vvHeight,innerHeight){
+ const vv=Number(vvHeight)||0,ih=Number(innerHeight)||0;
+ if(vv>0&&ih>0)return Math.min(vv,ih);
+ return vv||ih||0;}
+function layoutHeights(viewportH,topbarH,composerH,safeBottom){
+ const composerTotal=(Number(composerH)||0)+(Number(safeBottom)||0);
+ const msgsH=Math.max(0,viewportH-(Number(topbarH)||0)-composerTotal);
+ return {msgsH,composerBottom:viewportH,composerVisible:composerTotal<=viewportH};}
+// LAYOUT-LOGIC-END
+function fitViewport(){
+ const h=pickViewportHeight(window.visualViewport?visualViewport.height:0,
+  window.innerHeight);
+ if(h)document.documentElement.style.setProperty('--appH',h+'px');
+ const mt=$('#msgText');
+ if(mt&&document.activeElement===mt){
+  const m=$('#msgs');if(m)m.scrollTop=m.scrollHeight;}}
+if(window.visualViewport){
+ visualViewport.addEventListener('resize',fitViewport);
+ visualViewport.addEventListener('scroll',fitViewport);}
+window.addEventListener('resize',fitViewport);
+window.addEventListener('orientationchange',()=>setTimeout(fitViewport,60));
+fitViewport();
+if(window.matchMedia)matchMedia('(prefers-color-scheme: dark)')
+ .addEventListener?.('change',applyTheme);
+
+$('#verLine').textContent='الإصدار '+VERSION;
+$('#serverLine').textContent=server?('الخادم: '+server):'';
+let loadingCount=0;
+function showLoading(text){loadingCount++;$('#loadingText').textContent=text||'جارٍ التحميل…';
+ $('#loading').classList.remove('hidden');}
+function setLoadingText(text){if(loadingCount>0)$('#loadingText').textContent=text;}
+function hideLoading(){loadingCount=Math.max(0,loadingCount-1);
+ if(!loadingCount)$('#loading').classList.add('hidden');}
+function fillCountries(sel,selected){
+ sel.innerHTML=COUNTRIES.map(c=>`<option value="${c[0]}|${c[1]}">${c[2]} ${c[1]} +${c[0]}</option>`).join('');
+ setCountrySelect(sel,selected||localStorage.getItem('sparkCountry')||'966');}
+function setCountrySelect(sel,code){
+ const opt=[...sel.options].find(o=>o.value.split('|')[0]===String(code));
+ sel.value=opt?opt.value:'966|السعودية';}
+fillCountries($('#countryCode'));
+$('#countryCode').onchange=e=>localStorage.setItem('sparkCountry',e.target.value.split('|')[0]);
+function normalizePhoneField(input,sel){
+ const v=input.value.trim();
+ if(v.startsWith('+')||v.startsWith('00')){
+  const p=parsePhoneInput(v,sel.value);
+  if(p.ok&&p.code){setCountrySelect(sel,p.code);input.value=p.local;
+   localStorage.setItem('sparkCountry',p.code);}}}
+$('#phone').addEventListener('change',()=>normalizePhoneField($('#phone'),$('#countryCode')));
+$('#phone').addEventListener('paste',()=>setTimeout(()=>normalizePhoneField($('#phone'),$('#countryCode')),0));
+// فك قفل الصوت عند أول لمسة وكل لمسة لاحقة إن عاد مقفلاً (iOS/Safari
+// يحجبان التشغيل التلقائي قبل تفاعل المستخدم).
+function unlockAudio(){try{
+ audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();
+ if(audioUnlockNeeded(audioCtx.state))audioCtx.resume();}catch(e){}}
+document.addEventListener('pointerdown',unlockAudio);
+document.addEventListener('touchend',unlockAudio);
+if(!server)$('#serverBox').classList.remove('hidden');
+$('#saveServer').onclick=()=>{const v=validServerUrl($('#serverUrl').value);
+ if(!v)return toast('الصق رابط خادم SparkChat الصحيح المنتهي بـ /exec');
+ server=v;localStorage.setItem('sparkServer',server);
+ $('#serverLine').textContent='الخادم: '+server;
+ $('#serverBox').classList.add('hidden');toast('حُفظ رابط الخادم');};
+function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',3400);}
+async function apiOnce(action,data){
+ if(!server)throw new Error('الصق رابط خادم SparkChat أولاً');
+ let r,text;
+ try{
+  r=await fetch(server,apiRequestInit(action,data,token));
+  text=await r.text();
+ }catch(e){
+  throw new Error('تعذر الاتصال بالخادم، تحقق من الإنترنت ثم أعد المحاولة');}
+ let j=null;
+ try{j=JSON.parse(text);}catch(e){
+  throw new Error('الخادم مشغول مؤقتاً، أعد المحاولة بعد لحظات');}
+ if(!j||typeof j!=='object')throw new Error('الخادم مشغول مؤقتاً، أعد المحاولة بعد لحظات');
+ if(!j.ok){const err=new Error(j.error||'خطأ غير معروف');
+  if(j.missing)err.missing=j.missing;throw err;} return j;
+}
+async function api(action,data={}){
+ return withBusyRetry(action,()=>apiOnce(action,data),
+  ()=>setLoadingText('الخادم مشغول، إعادة المحاولة…'));}
+$('#tabLogin').onclick=()=>setMode('login');$('#tabReg').onclick=()=>setMode('register');
+function setMode(m){mode=m;$('#tabLogin').classList.toggle('on',m==='login');$('#tabReg').classList.toggle('on',m==='register');
+ $('#regFields').classList.toggle('hidden',m==='login');$('#authBtn').textContent=m==='login'?'دخول':'إنشاء الحساب';}
+$('#authBtn').onclick=async()=>{
+ const parsed=parsePhoneInput($('#phone').value,$('#countryCode').value);
+ if(!parsed.ok)return toast(parsed.error);
+ if(parsed.code){setCountrySelect($('#countryCode'),parsed.code);$('#phone').value=parsed.local;
+  localStorage.setItem('sparkCountry',parsed.code);}
+ if(!$('#password').value)return toast('أدخل كلمة المرور');
+ showLoading(mode==='register'?'يتم إنشاء الحساب الآن…':'يتم تسجيل الدخول الآن…');
+ try{$('#authBtn').disabled=true;
+  const body={phone:parsed.intl,password:$('#password').value};
+  if(mode==='register')body.name=$('#regName').value.trim();
+  const j=await api(mode,body);token=j.token;me=j.me;
+  if($('#remember').checked){
+   savedRemember={phone:parsed.intl,code:parsed.code,local:parsed.local,
+    name:me.name||body.name||'',password:body.password,token};
+   const savedOk=await persistRemember(savedRemember);
+   rememberSaveDesktop(parsed.intl,body.password,me.name||body.name||'');
+   if(!savedOk)setTimeout(()=>toast(
+    '⚠️ تعذّر حفظ تسجيل الدخول على هذا الجهاز؛ قد يطلب الرقم وكلمة المرور عند الفتح التالي. تأكد أن المتصفح لا يحجب التخزين أو التصفح الخاص.'),600);}
+  else{savedRemember=null;await clearPersistedRemember();rememberClearDesktop();}
+  enterApp();
+ }catch(e){toast(e.message)}finally{$('#authBtn').disabled=false;hideLoading();}
+};
+$('#remember').onchange=e=>{if(!e.target.checked){
+ savedRemember=null;clearPersistedRemember();rememberClearDesktop();
+ toast('أُلغي تذكّر الدخول على هذا الجهاز');}};
+async function rememberSaveDesktop(phone,password,name){try{if(window.require){
+ const {ipcRenderer}=window.require('electron');
+ await ipcRenderer.invoke('remember:save',{phone,password,name,token});}}catch(e){}}
+async function rememberClearDesktop(){try{if(window.require){
+ const {ipcRenderer}=window.require('electron');
+ await ipcRenderer.invoke('remember:clear');}}catch(e){}}
+function applyRemember(r){
+ if(!r)return false;
+ const sp=r.code&&r.local?{code:r.code,local:r.local}:splitIntl(r.phone||'');
+ setCountrySelect($('#countryCode'),sp.code);$('#phone').value=sp.local;
+ if(r.password)$('#password').value=r.password;
+ if(r.name)$('#regName').value=r.name;
+ $('#remember').checked=true;
+ if(r.token)token=r.token;
+ return true;}
+// ---- حفظ الدخول على الجهاز (localStorage + كوكيز + IndexedDB) ----
+function cookieSet(name,value,days){
+ try{document.cookie=name+'='+encodeURIComponent(value)+
+  ';max-age='+(days*86400)+';path=/;SameSite=Lax'+
+  (location.protocol==='https:'?';Secure':'');}catch(e){}}
+function cookieGet(name){
+ try{const m=document.cookie.match(
+  new RegExp('(?:^|; )'+name+'=([^;]*)'));
+  return m?decodeURIComponent(m[1]):'';}catch(e){return '';}}
+function idbRemember(op,value){
+ return new Promise(resolve=>{
+  try{
+   if(!window.indexedDB)return resolve(null);
+   const req=indexedDB.open('sparkchat',1);
+   req.onupgradeneeded=()=>req.result.createObjectStore('kv');
+   req.onerror=()=>resolve(null);
+   req.onsuccess=()=>{const db=req.result;
+    try{const tx=db.transaction('kv',op==='set'||op==='del'?'readwrite':'readonly');
+     const store=tx.objectStore('kv');
+     const r=op==='set'?store.put(value,'remember')
+      :op==='del'?store.delete('remember'):store.get('remember');
+     r.onsuccess=()=>resolve(r.result||null);
+     r.onerror=()=>resolve(null);
+     tx.oncomplete=()=>db.close();
+    }catch(e){resolve(null);}};
+  }catch(e){resolve(null);}});}
+async function persistRemember(data){
+ let ok=false;
+ try{saveRemember(localStorage,data);
+  localStorage.setItem('sparkToken',data.token||'');
+  ok=!!loadRemember(localStorage);}catch(e){}
+ try{const backup=rememberBackupEncode(localStorage,data);
+  cookieSet('sparkRememberBackup',backup,180);
+  if(cookieGet('sparkRememberBackup')===backup)ok=true;
+  idbRemember('set',backup);}catch(e){}
+ return ok;}
+async function clearPersistedRemember(){
+ try{localStorage.removeItem('sparkToken');clearRemember(localStorage);}catch(e){}
+ cookieSet('sparkRememberBackup','',-1);
+ idbRemember('del');}
+async function loadPersistedRemember(){
+ let data=null;
+ try{data=loadRemember(localStorage);}catch(e){}
+ if(!data)data=rememberBackupDecode(cookieGet('sparkRememberBackup'));
+ if(!data)data=rememberBackupDecode(await idbRemember('get'));
+ if(data&&data.token&&!token)token=data.token;
+ if(data){try{saveRemember(localStorage,data);
+   if(data.token)localStorage.setItem('sparkToken',data.token);}catch(e){}}
+ return data;}
+let savedRemember=null;
+async function rememberLoad(){
+ savedRemember=await loadPersistedRemember();
+ let applied=applyRemember(savedRemember);
+ try{if(window.require){const {ipcRenderer}=window.require('electron');
+  const r=await ipcRenderer.invoke('remember:load');
+  if(r&&(r.password||r.token)){savedRemember=r;
+   applied=applyRemember(r)||applied;}}}catch(e){}
+ return applied;}
+let autoLoginTried=false;
+async function autoLoginWithSaved(){
+ if(autoLoginTried||!savedRemember||!savedRemember.phone||
+    !savedRemember.password)return false;
+ autoLoginTried=true;
+ try{const j=await api('login',{phone:savedRemember.phone,
+   password:savedRemember.password});
+  token=j.token;me=j.me;
+  savedRemember={...savedRemember,token:token,
+   name:me.name||savedRemember.name||''};
+  await persistRemember(savedRemember);
+  return true;}
+ catch(e){return false;}}
+let firstSyncDone=false;
+// إن كان الخادم أحدث من هذه النسخة المخزّنة، أعد التحميل مرة واحدة
+// بوسيط كسر تخزين ليلتقط الجوال/آيفون الأحدث تلقائياً عند الفتح.
+// المسودة والجلسة في localStorage فلا يضيعان، وحارس الجلسة يمنع الحلقة.
+function maybeReloadForVersion(serverVersion){
+ if(!location.protocol.startsWith('http'))return false;
+ let guarded='';try{guarded=sessionStorage.getItem('sparkReloadedFor')||'';}catch(e){}
+ if(decideWebReload(VERSION,serverVersion,guarded)!=='reload')return false;
+ try{sessionStorage.setItem('sparkReloadedFor',serverVersion);}catch(e){}
+ try{if(activeChat&&$('#msgText'))saveDraft(activeChat,$('#msgText').value);}catch(e){}
+ toast('يوجد إصدار أحدث '+serverVersion+' — جارٍ التحديث…');
+ location.replace(cacheBustUrl(location.href,serverVersion,Date.now()));
+ return true;}
+async function checkServerVersionOnOpen(){
+ if(!server||!location.protocol.startsWith('http'))return false;
+ try{const j=await api('version');return maybeReloadForVersion(j.version);}
+ catch(e){return false;}}
+window.checkUpdatesManual=async()=>{
+ // أندرويد: الفحص الأصلي ينزّل APK الأحدث ويفتح المثبّت.
+ if(window.SparkAndroid&&window.SparkAndroid.checkUpdate){
+  toast('جارٍ فحص تحديثات التطبيق…');window.SparkAndroid.checkUpdate();return;}
+ // سطح المكتب: آليته القائمة عبر بيان GitHub.
+ if(window.require){toast('جارٍ فحص التحديثات…');checkUpdate();return;}
+ // ويب/آيفون: مقارنة إصدار الخادم وإعادة تحميل عند الاختلاف.
+ try{const j=await api('version');
+  if(!maybeReloadForVersion(j.version))
+   toast('أنت على أحدث إصدار ('+VERSION+')');}
+ catch(e){toast('تعذّر فحص التحديث، تحقق من الإنترنت');}};
+function enterApp(){$('#auth').classList.add('hidden');$('#app').classList.remove('hidden');
+ try{warmRingtoneCache();}catch(e){}
+ maybeLock();checkCallReadiness();
+ if('Notification' in window&&Notification.permission==='default')Notification.requestPermission();
+ if(!firstSyncDone)showLoading('جارٍ التحميل…');
+ sync().finally(()=>{if(!firstSyncDone){firstSyncDone=true;hideLoading();}});
+ clearInterval(pollTimer);pollTimer=setInterval(sync,2500);checkUpdate();}
+async function sync(){
+ if(!token||syncing)return; syncing=true;
+ try{const j=await api('sync',{sinceSignal,sinceMsg:lastSyncMsg,
+   avatarVers:avatarVersOf(state)});const prev=state;
+  state=mergeSyncState(prev,j,avatarCache);me=state.me;
+  lastSyncMsg=syncWatermark(state.chats,lastSyncMsg);
+  cacheAvatars(state);
+  pendingMsgs=pendingMsgs.filter(pm=>pm.status==='failed'||
+   !state.chats.some(c=>c.messages.some(m=>m.clientId===pm.clientId)));
+  (j.signals||[]).forEach(sg=>{if(sg.t>sinceSignal)sinceSignal=sg.t;});
+  if(maybeReloadForVersion(j.version))return;
+  window.__sparkInCall=!!(currentCall||ringingCall);
+  renderSide();if(activeChat)renderChat(false);handleCalls(j);notifyNew(prev,j);
+ }catch(e){if(isSessionExpiredError(e)){
+   if(await autoLoginWithSaved()){syncing=false;sync();return;}
+   token='';try{localStorage.removeItem('sparkToken');}catch(err){}
+   $('#app').classList.add('hidden');$('#auth').classList.remove('hidden');
+   toast(e.message);}}
+ // فشل عابر (شبكة/انشغال): الجلسة باقية والمزامنة التالية تعيد المحاولة
+ finally{syncing=false;}
+}
+function beep(){try{audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();
+ const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.frequency.value=880;
+ g.gain.setValueAtTime(.12,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+.35);
+ o.connect(g).connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+.36);}catch(e){}}
+function cacheAvatars(st){const put=u=>{if(u&&u.avatar)
+  avatarCache[u.id]={ver:u.avatarVer||0,avatar:u.avatar};};
+ if(!st)return;put(st.me);(st.friends||[]).forEach(put);
+ (st.chats||[]).forEach(c=>(c.members||[]).forEach(put));}
+function notifyNew(prev,j){if(!prev)return;
+ const hide=me&&me.privacy&&me.privacy.hideNotifContent;
+ j.chats.forEach(c=>{const old=prev.chats.find(x=>x.id===c.id);
+  const oldIds=new Set(old?old.messages.map(m=>m.id):[]);
+  const fresh=c.messages.filter(m=>!oldIds.has(m.id)&&m.from!==me.id);
+  if(fresh.length&&c.id!==activeChat&&!(c.pref&&c.pref.mute)){beep();
+   const m=fresh[fresh.length-1];
+   if('Notification' in window&&Notification.permission==='granted')
+     new Notification('SparkChat',{body:hide?'لديك رسالة جديدة':
+       (senderName(c,m)||'رسالة جديدة')+': '+(m.text||'📎 ملف')});}});}
+function avatarHtml(u,size){if(u&&u.avatar)return `<img src="${u.avatar}">`;
+ return esc((u&&u.name||'⚡').trim().charAt(0)||'⚡');}
+function chatTitle(c){if(c.type==='group')return c.name;
+ const o=c.members.find(m=>m.id!==me.id);return o?o.name:'محادثة';}
+function chatOther(c){return c.members.find(m=>m.id!==me.id);}
+function senderName(c,m){const u=c.members.find(x=>x.id===m.from);return u?u.name:'';}
+function localReadAt(chatId){
+ try{return Number((JSON.parse(localStorage.getItem('sparkLocalRead')||'{}'))[chatId])||0;}
+ catch(e){return 0;}}
+function markLocalRead(chatId){
+ try{const o=JSON.parse(localStorage.getItem('sparkLocalRead')||'{}');
+  o[chatId]=Date.now();localStorage.setItem('sparkLocalRead',JSON.stringify(o));}catch(e){}}
+function unread(c){
+ const receiptsOff=me&&me.privacy&&me.privacy.readReceipts===false;
+ const lr=localReadAt(c.id);
+ return c.messages.filter(m=>m.from!==me.id&&!m.readBy.includes(me.id)&&
+  !(receiptsOff&&m.t<=lr)).length;}
+function fmtTime(t){const d=new Date(t);return d.toLocaleTimeString('ar',{hour:'2-digit',minute:'2-digit'});}
+function renderSide(){
+ $('#myName').textContent=me.name;$('#myPhone').textContent=me.phone;$('#myAvatar').innerHTML=avatarHtml(me);
+ const req=state.requests.filter(r=>r.incoming).length;
+ $('#reqBadge').innerHTML=req?`<span class="badge">${req}</span>`:'';
+ const q=$('#chatSearch').value.trim();
+ let chats=[...state.chats].filter(c=>!q||chatTitle(c).includes(q));
+ chats.sort((a,b)=>((b.pref.pin?1:0)-(a.pref.pin?1:0))||
+   ((b.messages.at(-1)?.t||0)-(a.messages.at(-1)?.t||0)));
+ $('#chatList').innerHTML=chats.map(c=>{const last=c.messages.at(-1)||
+   (c.lastMessage?{...c.lastMessage,file:c.lastMessage.fileName?{name:c.lastMessage.fileName}:null}:null),
+   u=unread(c),o=chatOther(c);
+  return `<div class="chatItem ${c.id===activeChat?'on':''}" data-chat="${c.id}">
+   <div class="avatar">${c.type==='group'?'👥':avatarHtml(o)}${o&&o.online?'<span class="dot"></span>':''}</div>
+   <div class="grow"><div class="row"><b class="ellipsis">${c.pref.pin?'📌 ':''}${esc(chatTitle(c))}</b>
+   <span class="muted" style="flex:none">${last?fmtTime(last.t):''}</span></div>
+   <div class="muted ellipsis">${c.typing.length?'يكتب الآن…':draftOf(c.id)?'✏️ مسودة: '+esc(draftOf(c.id)):esc(last?(last.deleted?'حُذفت الرسالة':last.text||(last.kind==='voice'?'🎤 رسالة صوتية':'📎 '+(last.file?.name||'ملف'))):'ابدأ المحادثة')}</div></div>
+   ${u?`<span class="badge">${u}</span>`:''}${c.pref.mute?'🔇':''}${c.pref.archive?'🗄️':''}</div>`}).join('')
+  ||'<p class="muted" style="padding:18px">لا محادثات بعد. أضف صديقاً برقم جواله من 👥</p>';
+ $$('#chatList .chatItem').forEach(el=>el.onclick=()=>openChat(el.dataset.chat));
+}
+let searchTimer=null;
+$('#chatSearch').oninput=()=>{renderSide();clearTimeout(searchTimer);
+ const q=$('#chatSearch').value.trim();
+ if(q.length<2)return;
+ searchTimer=setTimeout(async()=>{try{
+   const j=await api('searchMessages',{query:q});
+   if($('#chatSearch').value.trim()!==q||!j.results.length)return;
+   $('#chatList').innerHTML+='<div class="muted" style="padding:10px 14px">نتائج في الرسائل:</div>'+
+    j.results.map(r=>{const c=state.chats.find(x=>x.id===r.chatId);
+     return `<div class="chatItem" data-chat="${r.chatId}"><div class="grow">
+      <b class="ellipsis">${esc(c?chatTitle(c):r.chatName||'محادثة')}</b>
+      <div class="muted ellipsis">${esc(r.fromName)}: ${esc(r.text)}</div></div>
+      <span class="muted">${fmtTime(r.t)}</span></div>`;}).join('');
+   $$('#chatList .chatItem').forEach(el=>el.onclick=()=>openChat(el.dataset.chat));
+  }catch(e){}},450);};
+function draftOf(chatId){try{return (JSON.parse(localStorage.getItem('sparkDrafts')||'{}'))[chatId]||'';}catch(e){return '';}}
+function saveDraft(chatId,text){try{const o=JSON.parse(localStorage.getItem('sparkDrafts')||'{}');
+ if(text)o[chatId]=text;else delete o[chatId];
+ localStorage.setItem('sparkDrafts',JSON.stringify(o));}catch(e){}}
+function openChat(id){
+ if(activeChat&&activeChat!==id)saveDraft(activeChat,$('#msgText').value);
+ activeChat=id;$('#app').classList.add('chatOpen');
+ $('#msgText').value=draftOf(id);markLocalRead(id);
+ $('#empty').classList.add('hidden');$('#chatView').classList.remove('hidden');
+ api('markRead',{chatId:id}).then(sync).catch(()=>{});renderChat(true);renderSide();}
+$('#backBtn').onclick=()=>{$('#app').classList.remove('chatOpen');activeChat=null;};
+function ticks(m){if(m.from!==me.id)return '';
+ const others=state.chats.find(c=>c.id===m.chatId)?.members.filter(x=>x.id!==me.id)||[];
+ if(others.length&&others.every(o=>m.readBy.includes(o.id)))return ' <span style="color:var(--link)">✓✓</span>';
+ if(others.some(o=>m.deliveredTo.includes(o.id)))return ' ✓✓';return ' ✓';}
+function reactionHtml(m){
+ const r=m.reactions||{};const counts={};
+ Object.values(r).forEach(e=>counts[e]=(counts[e]||0)+1);
+ const keys=Object.keys(counts);
+ if(!keys.length)return '';
+ return '<div class="reactions">'+keys.map(e=>
+  `<span>${esc(e)}${counts[e]>1?' '+counts[e]:''}</span>`).join('')+'</div>';}
+function fileHtml(m){
+ if(!m.file)return '';
+ const f=m.file,kind=f.mime.startsWith('image/')?'image':f.mime.startsWith('video/')?'video':f.mime.startsWith('audio/')?'audio':'file';
+ return `<div data-file="${f.id}" data-kind="${kind}"><button class="ghost" onclick="downloadFile('${f.id}')">⬇️ ${esc(f.name)} (${(f.size/1024).toFixed(0)} ك.ب)</button>
+ <div class="preview"></div></div>`;
+}
+window.downloadFile=async id=>{try{const j=await api('fileDownload',{fileId:id});
+ const a=document.createElement('a');a.href='data:'+j.mime+';base64,'+j.data;a.download=j.name;a.click();
+ }catch(e){toast(e.message)}};
+async function loadPreviews(){
+ for(const el of $$('#msgs [data-file]')){const kind=el.dataset.kind;if(kind==='file')continue;
+  const box=el.querySelector('.preview');if(box.dataset.done)continue;box.dataset.done='1';
+  try{const j=await api('fileDownload',{fileId:el.dataset.file});
+   const src='data:'+j.mime+';base64,'+j.data;
+   box.innerHTML=kind==='image'?`<img src="${src}">`:kind==='video'?`<video src="${src}" controls></video>`:`<audio src="${src}" controls></audio>`;
+  }catch(e){box.textContent='تعذرت المعاينة';}}
+}
+function renderChat(scroll){
+ const c=state?.chats.find(x=>x.id===activeChat);if(!c)return;
+ const o=chatOther(c);$('#chatTitle').textContent=chatTitle(c);
+ $('#chatAvatar').innerHTML=c.type==='group'?'👥':avatarHtml(o);
+ $('#chatSub').textContent=c.typing.length?c.typing.join('، ')+' يكتب الآن…':
+  c.type==='group'?c.members.map(m=>m.name).join('، '):
+  o?(o.online?'متصل الآن':o.lastSeen?'آخر ظهور '+new Date(o.lastSeen).toLocaleString('ar'):(o.status||'')):'';
+ const pinned=c.pinnedMsgId?c.messages.find(x=>x.id===c.pinnedMsgId):null;
+ const pb=$('#pinnedBar');
+ if(pinned){pb.classList.remove('hidden');
+  pb.innerHTML='📌 <b>رسالة مثبتة:</b> '+esc(pinned.deleted?'رسالة محذوفة':pinned.text||'📎 ملف');
+  pb.onclick=()=>{const el=document.querySelector(`[data-msg="${pinned.id}"]`);
+   if(el)el.scrollIntoView({behavior:'smooth',block:'center'});};}
+ else pb.classList.add('hidden');
+ const box=$('#msgs');const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<160;
+ box.innerHTML=c.messages.map(m=>{
+  const q=m.replyTo?c.messages.find(x=>x.id===m.replyTo):null;
+  const body=m.deleted?'<i class="muted">حُذفت هذه الرسالة</i>':
+   m.kind==='sticker'?esc(m.text):m.file||m.kind==='voice'?fileHtml(m):esc(m.text).replace(/\n/g,'<br>');
+  if(m.kind==='call')return `<div class="msg system" data-msg="${m.id}">${esc(m.text)}
+   <span class="muted">· ${fmtTime(m.t)}</span></div>`;
+  return `<div class="msg ${m.from===me.id?'mine':''} ${m.kind==='sticker'?'sticker':''}" data-msg="${m.id}">
+   ${c.type==='group'&&m.from!==me.id?`<div class="sender">${esc(senderName(c,m))}</div>`:''}
+   ${q?`<div class="quote">${esc(q.deleted?'رسالة محذوفة':q.text||'📎 ملف')}</div>`:''}
+   <div>${body}</div>
+   ${translations[m.id]?`<div class="quote">🌐 ${esc(translations[m.id])}</div>`:''}
+   ${reactionHtml(m)}
+   <div class="meta">${fmtTime(m.t)}${m.edited?' · معدّلة':''}${m.expiresAt?' · ⏳':''}${ticks(m)}
+   <button class="iconbtn" style="font-size:13px;padding:2px" onclick="msgMenu('${m.id}')">⋮</button></div></div>`}).join('')
+  +pendingMsgs.filter(pm=>pm.chatId===c.id).map(pm=>
+   `<div class="msg mine pending"><div>${esc(pm.text)}</div>
+    <div class="meta">${pm.status==='failed'
+      ?`<span class="fail" onclick="retryPending('${pm.clientId}')">⚠️ فشل الإرسال — اضغط لإعادة الإرسال</span>`
+      :'جارٍ الإرسال…'}</div></div>`).join('');
+ if(scroll||nearBottom)box.scrollTop=box.scrollHeight;
+ loadPreviews();
+}
+window.msgMenu=id=>{
+ const c=state.chats.find(x=>x.id===activeChat),m=c.messages.find(x=>x.id===id);
+ const btn=(fn,label,cls='ghost')=>`<button class="${cls}" style="width:100%;margin:5px 0" onclick="${fn}">${label}</button>`;
+ modal(`<h3>خيارات الرسالة</h3>
+  <div style="display:flex;gap:6px;justify-content:center;font-size:26px;margin:8px 0">
+  ${['❤️','👍','😂','😮','😢','🙏'].map(e=>
+   `<button class="ghost" style="padding:6px 10px" onclick="reactMsg('${id}','${e}')">${e}</button>`).join('')}
+  </div>
+  ${btn(`setReply('${id}')`,'↩️ رد واقتباس','')}
+  ${m.text&&!m.deleted?btn(`copyMsg('${id}')`,'📋 نسخ النص'):''}
+  ${m.text&&!m.deleted?btn(`forwardMsg('${id}')`,'↪️ إعادة توجيه'):''}
+  ${m.text&&!m.deleted?btn(`translateMsg('${id}')`,'🌐 ترجمة'):''}
+  ${btn(`pinMsg('${id}')`,c.pinnedMsgId===id?'📌 إلغاء تثبيت الرسالة':'📌 تثبيت الرسالة في المحادثة')}
+  ${m.from===me.id&&m.kind==='text'&&!m.deleted?btn(`editMsg('${id}')`,'✏️ تعديل رسالتي'):''}
+  ${m.from===me.id&&!m.deleted?btn(`delMsg('${id}')`,'🗑️ حذف رسالتي','danger'):''}
+  ${btn('closeModal()','إغلاق')}`);
+};
+window.reactMsg=async(id,emoji)=>{try{
+ await api('react',{messageId:id,emoji});closeModal();sync();}catch(e){toast(e.message)}};
+window.copyMsg=async id=>{const c=state.chats.find(x=>x.id===activeChat);
+ const m=c.messages.find(x=>x.id===id);closeModal();
+ try{await navigator.clipboard.writeText(m.text);toast('نُسخ النص');}
+ catch(e){toast('تعذر النسخ في هذا المتصفح');}};
+window.forwardMsg=id=>{const c=state.chats.find(x=>x.id===activeChat);
+ const m=c.messages.find(x=>x.id===id);
+ modal(`<h3>↪️ إعادة توجيه إلى</h3>
+ ${state.chats.map(x=>`<div class="listItem"><div class="grow"><b>${esc(chatTitle(x))}</b></div>
+  <button onclick="doForward('${x.id}',${JSON.stringify(m.text||'')})">إرسال</button></div>`).join('')}
+ <button class="ghost" style="width:100%;margin-top:12px" onclick="closeModal()">إلغاء</button>`);};
+window.doForward=async(chatId,text)=>{try{
+ await api('sendMessage',{chatId,kind:'text',text,
+  clientId:'fwd'+Date.now()+Math.random().toString(36).slice(2,8)});
+ closeModal();toast('أُعيد توجيه الرسالة');sync();}catch(e){toast(e.message)}};
+window.translateMsg=async id=>{const c=state.chats.find(x=>x.id===activeChat);
+ const m=c.messages.find(x=>x.id===id);closeModal();
+ const to=/[\u0600-\u06FF]/.test(m.text)?'en':'ar';
+ showLoading('جارٍ الترجمة…');
+ try{const j=await api('translate',{text:m.text,to});
+  translations[id]=j.translated;renderChat(false);}
+ catch(e){toast(e.message)}finally{hideLoading();}};
+window.pinMsg=async id=>{const c=state.chats.find(x=>x.id===activeChat);
+ try{await api('pinMessage',{chatId:c.id,
+   messageId:c.pinnedMsgId===id?'':id});
+  closeModal();sync();toast(c.pinnedMsgId===id?'أُلغي تثبيت الرسالة':'ثُبّتت الرسالة');}
+ catch(e){toast(e.message)}};
+window.setReply=id=>{replyTo=id;closeModal();const c=state.chats.find(x=>x.id===activeChat);
+ const m=c.messages.find(x=>x.id===id);$('#replyBar').classList.remove('hidden');
+ $('#replyBar').innerHTML=`↩️ رد على: ${esc(m.text||'📎 ملف')} <button class="ghost" onclick="clearReply()">✕</button>`;
+ $('#msgText').focus();};
+window.clearReply=()=>{replyTo=null;$('#replyBar').classList.add('hidden');};
+window.editMsg=id=>{const c=state.chats.find(x=>x.id===activeChat),m=c.messages.find(x=>x.id===id);
+ modal(`<h3>تعديل الرسالة</h3><textarea id="editText" rows="4">${esc(m.text)}</textarea>
+ <div class="row" style="margin-top:12px"><button onclick="saveEdit('${id}')">حفظ</button>
+ <button class="ghost" onclick="closeModal()">إلغاء</button></div>`);};
+window.saveEdit=async id=>{try{await api('editMessage',{messageId:id,text:$('#editText').value});closeModal();sync();}catch(e){toast(e.message)}};
+window.delMsg=async id=>{if(!confirm('حذف رسالتك؟'))return;
+ try{await api('deleteMessage',{messageId:id});closeModal();sync();}catch(e){toast(e.message)}};
+function modal(html){$('#modalRoot').innerHTML=`<div class="modal" onclick="if(event.target===this)closeModal()"><div class="box">${html}</div></div>`;}
+window.closeModal=()=>{$('#modalRoot').innerHTML='';};
+async function sendText(kind='text',text=null){
+ const t=text??$('#msgText').value.trim();if(!t||!activeChat)return;
+ const chatId=activeChat;
+ const clientId='c'+Date.now()+Math.random().toString(36).slice(2,10);
+ const pm={clientId,chatId,kind,text:t,replyTo:replyTo||'',status:'sending'};
+ if(kind==='text'){pendingMsgs.push(pm);renderChat(true);}
+ try{await api('sendMessage',{chatId,kind,text:t,replyTo:pm.replyTo,clientId});
+  pm.status='sent';
+  if(text===null){$('#msgText').value='';saveDraft(chatId,'');}
+  clearReply();await sync();renderChat(true);}
+ catch(e){pm.status='failed';renderChat(true);
+  toast('فشل إرسال الرسالة، اضغط عليها لإعادة الإرسال');}
+}
+window.retryPending=async clientId=>{
+ const pm=pendingMsgs.find(x=>x.clientId===clientId);if(!pm)return;
+ pm.status='sending';renderChat(false);
+ try{await api('sendMessage',{chatId:pm.chatId,kind:pm.kind,text:pm.text,
+   replyTo:pm.replyTo,clientId:pm.clientId});
+  pm.status='sent';await sync();renderChat(true);}
+ catch(e){pm.status='failed';renderChat(false);toast('ما زال الإرسال فاشلاً، تحقق من الاتصال');}};
+$('#sendBtn').onclick=()=>sendText();
+$('#msgText').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendText();}});
+let typingAt=0;$('#msgText').addEventListener('input',()=>{const n=Date.now();
+ if(activeChat)saveDraft(activeChat,$('#msgText').value);
+ if(activeChat&&n-typingAt>3000){typingAt=n;api('typing',{chatId:activeChat}).catch(()=>{});}});
+$('#scheduleBtn').onclick=()=>{
+ if(!activeChat)return toast('اختر محادثة أولاً');
+ const mine=(state.myScheduled||[]).filter(x=>x.chatId===activeChat);
+ modal(`<h3>⏰ جدولة إرسال رسالة</h3>
+ <label>نص الرسالة</label><textarea id="schedText" rows="3">${esc($('#msgText').value)}</textarea>
+ <label>وقت الإرسال</label><input id="schedAt" type="datetime-local">
+ <div class="row" style="margin-top:12px">
+  <button onclick="quickSched(3600000)">بعد ساعة</button>
+  <button class="ghost" onclick="quickSched(86400000)">غداً</button></div>
+ <button style="width:100%;margin-top:10px" onclick="doSchedule()">جدولة الإرسال</button>
+ ${mine.length?'<h4>مجدولة في هذه المحادثة</h4>'+mine.map(x=>
+  `<div class="listItem"><div class="grow">${esc(x.text)}
+   <div class="muted">${new Date(x.sendAt).toLocaleString('ar')}</div></div>
+   <button class="danger" onclick="cancelSched('${x.id}')">إلغاء</button></div>`).join(''):''}
+ <p class="muted">تُرسل الرسالة من الخادم في وقتها حتى لو كان التطبيق مغلقاً، عند أول مزامنة بعد الوقت.</p>
+ <button class="ghost" style="width:100%" onclick="closeModal()">إغلاق</button>`);
+};
+window.quickSched=ms=>{const d=new Date(Date.now()+ms);
+ d.setMinutes(d.getMinutes()-d.getTimezoneOffset());
+ $('#schedAt').value=d.toISOString().slice(0,16);};
+window.doSchedule=async()=>{const text=$('#schedText').value.trim();
+ const at=new Date($('#schedAt').value).getTime();
+ if(!text)return toast('اكتب نص الرسالة');
+ if(!at||at<=Date.now())return toast('اختر وقتاً في المستقبل');
+ try{await api('scheduleMessage',{chatId:activeChat,text,sendAt:at,
+   clientId:'sch'+Date.now()+Math.random().toString(36).slice(2,8)});
+  $('#msgText').value='';saveDraft(activeChat,'');
+  closeModal();toast('جُدولت الرسالة');sync();}
+ catch(e){toast(e.message)}};
+window.cancelSched=async id=>{try{await api('cancelScheduled',{scheduledId:id});
+ closeModal();toast('أُلغيت الجدولة');sync();}catch(e){toast(e.message)}};
+const EMOJIS=['😀','😂','😍','🥰','😎','🤔','👍','👏','🙏','❤️','🔥','🎉','😢','😡','👌','💯','🌹','☕','⚡','✅'];
+$('#emojiBar').innerHTML=EMOJIS.map(e=>`<button onclick="addEmoji('${e}')">${e}</button>`).join('')+
+ '<span class="muted">ملصق:</span>'+['😂','❤️','👍','🎉','🔥'].map(e=>`<button onclick="sendText('sticker','${e}')">${e}</button>`).join('');
+window.addEmoji=e=>{$('#msgText').value+=e;$('#msgText').focus();};
+$('#emojiBtn').onclick=()=>$('#emojiBar').classList.toggle('hidden');
+// ---- الأصدقاء ----
+$('#friendsBtn').onclick=()=>{
+ const req=state.requests.map(r=>`<div class="listItem"><div class="avatar">${avatarHtml(r.user)}</div>
+  <div class="grow"><b>${esc(r.user.name)}</b><div class="muted" dir="ltr" style="text-align:right">${esc(r.user.phone)}</div></div>
+  ${r.incoming?`<button onclick="respondReq('${r.id}',true)">قبول</button><button class="ghost" onclick="respondReq('${r.id}',false)">رفض</button>`
+   :`<span class="muted">بانتظار الرد</span><button class="ghost" onclick="cancelReq('${r.id}')">إلغاء</button>`}</div>`).join('');
+ const fr=state.friends.map(u=>`<div class="listItem"><div class="avatar">${avatarHtml(u)}${u.online?'<span class="dot"></span>':''}</div>
+  <div class="grow"><b>${esc(u.name)}</b><div class="muted">${u.online?'متصل الآن':esc(u.status||'')}</div></div>
+  <button onclick="openDirect('${u.id}')">💬</button>
+  <button class="ghost" onclick="blockUser('${u.id}')">حظر</button></div>`).join('');
+ const bl=state.blocks.map(u=>`<div class="listItem"><div class="grow"><b>${esc(u.name)}</b>
+  <div class="muted" dir="ltr" style="text-align:right">${esc(u.phone)}</div></div>
+  <button class="ghost" onclick="unblockUser('${u.id}')">إلغاء الحظر</button></div>`).join('');
+ modal(`<h3>👥 الأصدقاء</h3><label>إضافة برقم الجوال (دون المفتاح الدولي)</label>
+  <div class="phoneRow"><select id="addCountry" title="الدولة"></select>
+  <input id="addPhone" dir="ltr" inputmode="tel" placeholder="530583702"></div>
+  <button style="width:100%;margin-top:8px" onclick="searchFriend()">بحث</button>
+  <div id="searchResult"></div>
+  <h4>📱 أصدقاء من سجل الهاتف</h4>
+  <p class="muted">بإذنك فقط: نفحص أرقام سجل هاتفك لنجد من عنده SparkChat.
+  لا تُرسل الأرقام نفسها إلى الخادم، بل بصمات مشفرة منها فقط،
+  ولا تُحفظ نسخة من سجلك لا عندنا ولا على الخادم.</p>
+  <button style="width:100%" onclick="contactsExplain()">👥 أصدقاء من سجل الهاتف</button>
+  <div id="contactsResult"></div>
+  <h4>طلبات الصداقة</h4>${req||'<p class="muted">لا طلبات</p>'}
+  <h4>أصدقائي</h4>${fr||'<p class="muted">لا أصدقاء بعد</p>'}
+  ${bl?'<h4>المحظورون</h4>'+bl:''}
+  <button class="ghost" style="width:100%;margin-top:14px" onclick="closeModal()">إغلاق</button>`);
+ fillCountries($('#addCountry'));
+ $('#addCountry').onchange=e=>localStorage.setItem('sparkCountry',e.target.value.split('|')[0]);
+ $('#addPhone').addEventListener('change',()=>normalizePhoneField($('#addPhone'),$('#addCountry')));
+ $('#addPhone').addEventListener('paste',()=>setTimeout(()=>normalizePhoneField($('#addPhone'),$('#addCountry')),0));
+};
+window.searchFriend=async()=>{
+ const parsed=parsePhoneInput($('#addPhone').value,$('#addCountry').value);
+ if(!parsed.ok)return toast(parsed.error);
+ showLoading('جارٍ البحث…');
+ try{const j=await api('searchUser',{phone:parsed.intl});
+ $('#searchResult').innerHTML=`<div class="listItem"><div class="avatar">${avatarHtml(j.user)}</div>
+ <div class="grow"><b>${esc(j.user.name)}</b><div class="muted">${esc(j.user.status||'')}</div></div>
+ ${j.friend?'<span class="muted">صديقك</span>':j.blocked?'<span class="muted">محظور عندك</span>':
+ `<button onclick="sendReq('${j.user.id}')">طلب صداقة</button>`}</div>`;
+}catch(e){toast(e.message)}finally{hideLoading();}};
+window.sendReq=async id=>{try{await api('friendRequest',{userId:id});toast('أُرسل طلب الصداقة');await sync();$('#friendsBtn').click();}catch(e){toast(e.message)}};
+window.respondReq=async(id,accept)=>{try{await api('friendRespond',{requestId:id,accept});await sync();$('#friendsBtn').click();}catch(e){toast(e.message)}};
+window.cancelReq=async id=>{try{await api('friendCancel',{requestId:id});await sync();$('#friendsBtn').click();}catch(e){toast(e.message)}};
+window.blockUser=async id=>{if(!confirm('حظر هذا المستخدم؟ لن يستطيع مراسلتك أو الاتصال بك.'))return;
+ try{await api('block',{userId:id});await sync();$('#friendsBtn').click();}catch(e){toast(e.message)}};
+window.unblockUser=async id=>{try{await api('unblock',{userId:id});await sync();$('#friendsBtn').click();}catch(e){toast(e.message)}};
+window.openDirect=async id=>{try{const j=await api('openDirect',{userId:id});closeModal();await sync();openChat(j.chatId);}catch(e){toast(e.message)}};
+// ---- أصدقاء من سجل الهاتف (بإذن صاحب الهاتف فقط) ----
+// لا قراءة ولا نسخ للسجل دون موافقة صريحة وإذن نظام. الفحص عند ضغط
+// الزر فقط، بلا رفع دوري ولا مزامنة خلفية، والنتائج في ذاكرة الصفحة
+// فقط وتُمسح بزر «مسح النتائج وإيقاف» أو إغلاق النافذة.
+let contactsState=null;
+function contactsEnv(){
+ return {androidBridge:!!(window.SparkAndroid&&window.SparkAndroid.requestContacts),
+  picker:!!(navigator.contacts&&navigator.contacts.select)};}
+window.contactsExplain=()=>{
+ const support=contactsSupport(contactsEnv());
+ const box=$('#contactsResult');if(!box)return;
+ if(support==='unsupported'){
+  box.innerHTML=`<p class="muted">متصفح هذا الجهاز لا يسمح بقراءة سجل الأرقام
+   من صفحة ويب (آيفون Safari لا يدعم ذلك). البديل: ابحث برقم صديقك في
+   الخانة أعلاه، أو شارك رابط الدعوة ليصله ويسجّل ثم يضيفك.</p>
+   <button class="ghost" style="width:100%" onclick="shareInvite()">📤 مشاركة رابط الدعوة</button>`;
+  return;}
+ box.innerHTML=`<div class="sect"><p>سيطلب ${support==='android'?'أندرويد':'المتصفح'}
+  إذنك لقراءة سجل الأرقام. بعد موافقتك فقط:</p>
+  <p class="muted">١) تُطبَّع الأرقام على جهازك وتُرسل للخادم بصمات
+  SHA-256 منها فقط، لا الأرقام ولا الأسماء.<br>
+  ٢) الخادم يطابق البصمات بمستخدميه ولا يحفظها، فلا نسخة من سجلك عندنا.<br>
+  ٣) ترى قائمتين: من عنده SparkChat فتطلب صداقته أو تراسله، ومن ليس
+  عنده فتدعوه بنفسك عبر واتساب أو رسالة — لا يُرسل شيء لأحد تلقائياً.<br>
+  ٤) الفحص مرة واحدة عند ضغطك، بلا متابعة خلفية، ويمكنك إلغاء الإذن
+  أي وقت من إعدادات جهازك.</p>
+  <div class="row"><button onclick="contactsStart()">موافق، افحص سجلي</button>
+  <button class="ghost" onclick="contactsClear()">إلغاء</button></div></div>`;
+};
+window.contactsClear=()=>{
+ contactsState=null;
+ const box=$('#contactsResult');
+ if(box)box.innerHTML='<p class="muted">مُسحت النتائج من ذاكرة الصفحة. لم يُحفظ شيء من سجل هاتفك.</p>';};
+window.shareInvite=async()=>{
+ const text=inviteText(me?me.name:'',WEB_APP_URL);
+ try{
+  if(navigator.share){await navigator.share({title:'SparkChat',text});return;}
+  await navigator.clipboard.writeText(text);
+  toast('نُسخ نص الدعوة، الصقه لمن تريد دعوته');
+ }catch(e){if(e&&e.name!=='AbortError')toast('تعذّرت المشاركة، انسخ رابط الخادم من الإعدادات');}};
+window.contactsStart=async()=>{
+ const support=contactsSupport(contactsEnv());
+ if(support==='android'){
+  showLoading('بانتظار إذن سجل الأرقام…');
+  try{window.SparkAndroid.requestContacts();}
+  catch(e){hideLoading();toast('تعذّر طلب إذن سجل الأرقام');}
+  return;}
+ if(support==='picker'){
+  showLoading('اختر جهات الاتصال…');
+  try{
+   const picked=await navigator.contacts.select(['name','tel'],{multiple:true});
+   hideLoading();
+   if(!picked||!picked.length){toast('لم تختر أي جهة اتصال');return;}
+   await contactsMatch(picked);
+  }catch(e){hideLoading();
+   toast(e&&e.name==='AbortError'?'أُلغي اختيار جهات الاتصال':'تعذّر قراءة جهات الاتصال');}
+  return;}
+ contactsExplain();};
+// يستدعيهما جسر أندرويد الأصلي بعد منح الإذن أو رفضه
+window.__sparkContactsResult=async json=>{
+ hideLoading();
+ try{
+  const list=JSON.parse(json||'[]');
+  if(!list.length){toast('سجل الهاتف فارغ أو بلا أرقام صالحة');return;}
+  await contactsMatch(list);
+ }catch(e){toast('تعذّرت قراءة سجل الأرقام');}};
+window.__sparkContactsError=code=>{
+ hideLoading();
+ const box=$('#contactsResult');if(!box)return;
+ const forever=code==='denied_forever';
+ box.innerHTML=`<p class="muted">لم تمنح إذن قراءة سجل الأرقام، فلن نقرأ شيئاً.
+  ${forever?'الإذن مرفوض نهائياً من النظام؛ فعّله من إعدادات التطبيق إن أردت الفحص.'
+   :'يمكنك إعادة الطلب متى شئت.'}</p>
+  <div class="row"><button onclick="contactsStart()">إعادة طلب الإذن</button>
+  ${window.SparkAndroid&&window.SparkAndroid.openAppSettings?
+   '<button class="ghost" onclick="window.SparkAndroid.openAppSettings()">فتح إعدادات التطبيق</button>':''}
+  </div>`;};
+async function contactsMatch(rawList){
+ const defaultCode=(localStorage.getItem('sparkCountry')||'966');
+ const contacts=dedupeContacts(rawList,defaultCode)
+  .filter(c=>!me||c.phone!==me.phone);
+ if(!contacts.length){toast('لا أرقام صالحة في سجل الهاتف');return;}
+ showLoading('جارٍ مطابقة '+contacts.length+' رقماً ببصمات مشفرة…');
+ try{
+  const {hashes,byHash}=buildMatchPayload(contacts);
+  let matches=[];
+  for(const chunk of chunkHashes(hashes,1000)){
+   const j=await api('matchContacts',{hashes:chunk});
+   matches=matches.concat(j.matches||[]);}
+  contactsState={contacts,matches,byHash};
+  renderContactsResult();
+ }catch(e){toast(e.message)}finally{hideLoading();}}
+function renderContactsResult(){
+ const box=$('#contactsResult');if(!box||!contactsState)return;
+ const {matched,invite}=splitContactResults(
+  contactsState.contacts,contactsState.matches,contactsState.byHash);
+ const relBtn=m=>{
+  const u=m.match.user;
+  if(m.match.relation==='friend')
+   return `<button onclick="openDirect('${u.id}')">💬 مراسلة</button>`;
+  if(m.match.relation==='pendingOut')return '<span class="muted">طلبك بانتظار الرد</span>';
+  if(m.match.relation==='pendingIn')
+   return `<button onclick="respondReq('${m.match.requestId}',true)">قبول طلبه</button>`;
+  if(m.match.relation==='blocked')return '<span class="muted">محظور عندك</span>';
+  return `<button onclick="sendReq('${u.id}')">طلب صداقة</button>`;};
+ const matchedHtml=matched.map(m=>`<div class="listItem">
+  <div class="avatar">${avatarHtml(m.match.user)}</div>
+  <div class="grow"><b>${esc(m.contact.name)}</b>
+  <div class="muted">على SparkChat: ${esc(m.match.user.name)}${m.match.user.status?' · '+esc(m.match.user.status):''}</div></div>
+  ${relBtn(m)}</div>`).join('');
+ const text=inviteText(me?me.name:'',WEB_APP_URL);
+ const inviteHtml=invite.slice(0,200).map(c=>{
+  const links=inviteLinks(c.phone,text);
+  return `<div class="listItem"><div class="grow"><b>${esc(c.name)}</b>
+   <div class="muted" dir="ltr" style="text-align:right">${esc(c.phone)}</div></div>
+   <a href="${links.whatsapp}" target="_blank" rel="noopener"><button>واتساب</button></a>
+   <a href="${links.sms}"><button class="ghost">رسالة</button></a></div>`;}).join('');
+ box.innerHTML=`
+  <h4>✅ موجودون على SparkChat (${matched.length})</h4>
+  ${matchedHtml||'<p class="muted">لا أحد من سجلك على SparkChat بعد</p>'}
+  <h4>📩 ادعُهم (${invite.length})</h4>
+  <p class="muted">الدعوة تفتح واتساب أو الرسائل بنص جاهز، وأنت من يرسلها بنفسك.</p>
+  ${inviteHtml||'<p class="muted">كل سجلك على SparkChat 🎉</p>'}
+  ${invite.length>200?'<p class="muted">تُعرض أول 200 دعوة فقط</p>':''}
+  <button class="ghost" style="width:100%;margin-top:10px"
+   onclick="contactsClear()">🗑 مسح النتائج وإيقاف</button>`;
+}
+// ---- مجموعة ----
+$('#groupBtn').onclick=()=>{
+ modal(`<h3>➕ مجموعة جديدة</h3><label>اسم المجموعة</label><input id="groupName">
+ <h4>اختر الأصدقاء</h4>${state.friends.map(u=>`<label class="listItem">
+ <input type="checkbox" class="groupMember" value="${u.id}" style="width:auto">
+ <div class="avatar">${avatarHtml(u)}</div><b>${esc(u.name)}</b></label>`).join('')||'<p class="muted">أضف أصدقاء أولاً</p>'}
+ <div class="row" style="margin-top:14px"><button onclick="createGroup()">إنشاء المجموعة</button>
+ <button class="ghost" onclick="closeModal()">إلغاء</button></div>`);
+};
+window.createGroup=async()=>{try{const ids=$$('.groupMember:checked').map(x=>x.value);
+ const j=await api('createGroup',{name:$('#groupName').value,memberIds:ids});
+ closeModal();await sync();openChat(j.chatId);}catch(e){toast(e.message)}};
+// ---- الملف الشخصي ----
+function whoOptions(sel){return [['everyone','الكل'],['friends','الأصدقاء فقط'],['nobody','لا أحد']]
+ .map(([v,l])=>`<option value="${v}" ${sel===v?'selected':''}>${l}</option>`).join('');}
+$('#profileBtn').onclick=()=>{
+ const priv=me.privacy||{lastSeen:'everyone',readReceipts:true,avatar:'everyone',status:'everyone'};
+ const tp=loadThemePref();
+ const dev=loadDevicePrefs();
+ modal(`<h3>⚙️ ملفي الشخصي والإعدادات</h3>
+ <div style="text-align:center"><div class="avatar" style="width:84px;height:84px;font-size:38px;margin:auto">${avatarHtml(me)}</div>
+ <button class="ghost" style="margin-top:8px" onclick="document.getElementById('avatarInput').click()">تغيير الصورة</button>
+ <input type="file" id="avatarInput" accept="image/*" class="hidden"></div>
+ <label>الاسم</label><input id="profName" value="${esc(me.name)}">
+ <label>الحالة</label><input id="profStatus" value="${esc(me.status||'')}">
+ <p class="muted">رقمي: <span dir="ltr">${esc(me.phone)}</span> · الإصدار ${VERSION}</p>
+ <p class="muted" dir="ltr" style="font-size:11px;word-break:break-all">الخادم: ${esc(server)}</p>
+ <button class="ghost" onclick="checkUpdatesManual()">🔄 فحص التحديثات الآن</button>
+ <p class="muted">يُفحص التحديث تلقائياً عند فتح البرنامج على الجوال والكمبيوتر.</p>
+
+ <div class="sect"><h4>🎨 المظهر والسمات</h4>
+ <label>الوضع</label><select id="themeMode">
+  ${[['system','حسب النظام'],['dark','داكن'],['light','فاتح']]
+   .map(([v,l])=>`<option value="${v}" ${(tp.mode||'system')===v?'selected':''}>${l}</option>`).join('')}
+ </select>
+ <label>اللون المميز</label>
+ <div style="display:flex;gap:8px;flex-wrap:wrap">${ACCENTS.map(a=>
+  `<button class="swatch ${(tp.accent||'green')===a.id?'on':''}" title="${a.name}"
+    style="background:${a.accent}" onclick="setAccent('${a.id}')"></button>`).join('')}</div>
+ <label>خلفية المحادثة</label><select id="themeBg">
+  ${CHAT_BGS.map(b=>`<option value="${b.id}" ${(tp.bg||'dots')===b.id?'selected':''}>${b.name}</option>`).join('')}
+ </select>
+ <label>حجم خط الرسائل</label><select id="themeFont">
+  ${[14,15,16,17,18,20].map(v=>`<option value="${v}" ${Number(tp.font||16)===v?'selected':''}>${v}</option>`).join('')}
+ </select></div>
+
+ <div class="sect"><h4>🔐 الخصوصية</h4>
+ <label>آخر ظهور ومتصل الآن يراه</label><select id="privSeen">${whoOptions(priv.lastSeen)}</select>
+ <label>صورتي الشخصية يراها</label><select id="privAvatar">${whoOptions(priv.avatar)}</select>
+ <label>حالتي يراها</label><select id="privStatus">${whoOptions(priv.status)}</select>
+ <label style="display:flex;gap:8px"><input type="checkbox" id="privReceipts" style="width:auto" ${priv.readReceipts?'checked':''}>
+  إيصالات القراءة (✓✓ الزرقاء) — إطفاؤها متبادل: لا يرى غيرك قراءتك ولا ترى قراءتهم</label>
+ <label style="display:flex;gap:8px"><input type="checkbox" id="privHideNotif" style="width:auto" ${priv.hideNotifContent?'checked':''}>
+  إخفاء محتوى الإشعارات</label>
+ ${state.blocks.length?'<label>المحظورون</label>'+state.blocks.map(u=>
+  `<div class="listItem"><div class="grow"><b>${esc(u.name)}</b></div>
+   <button class="ghost" onclick="unblockUser('${u.id}')">إلغاء الحظر</button></div>`).join(''):''}
+ </div>
+
+ <div class="sect"><h4>📞 تجهيز المكالمات — الكاميرا والميكروفون</h4>
+ <p class="muted">اضغط مرة واحدة لمنح الإذن وفحص الأجهزة، ثم اختر أجهزتك. تُحفظ على هذا الجهاز وتُستخدم في كل مكالمة.</p>
+ <button style="width:100%" onclick="prepareDevices()">🎤📹 تجهيز المكالمات وفحص الأجهزة</button>
+ <div id="deviceCheckResult" class="muted" style="margin-top:6px"></div>
+ <div id="permHelp" class="hidden" style="margin-top:8px"></div>
+ <video id="previewVideo" autoplay playsinline muted class="hidden"
+  style="width:100%;max-height:220px;border-radius:12px;margin-top:8px;background:#000"></video>
+ <label>الميكروفون</label><select id="micSel"><option value="">الافتراضي</option></select>
+ <div class="meter" style="margin:6px 0"><div id="micMeter"></div></div>
+ <label>الكاميرا</label><select id="camSel"><option value="">الافتراضية</option></select>
+ <label>السماعة</label><select id="spkSel"><option value="">الافتراضية</option></select>
+ <div class="row" style="margin-top:8px">
+  <button class="ghost" onclick="testSound()">🔊 اختبار الصوت</button>
+  <button class="ghost" onclick="stopPreview()">إيقاف المعاينة</button></div>
+ <label>🔔 نغمة رنين المكالمة الواردة</label>
+ <div class="row"><select id="ringtoneSel">${RINGTONES.map(r=>
+  `<option value="${r.id}" ${r.id===currentRingtoneId()?'selected':''}>${r.name}</option>`).join('')}</select>
+ <button class="ghost" style="flex:none" onclick="previewRingtone()">▶️ معاينة</button></div>
+ </div>
+
+ <div class="sect"><h4>🔒 قفل التطبيق والملفات</h4>
+ <label style="display:flex;gap:8px"><input type="checkbox" id="compressImg" style="width:auto"
+  ${localStorage.getItem('sparkCompress')!=='0'?'checked':''}>
+  ضغط الصور الكبيرة قبل الرفع لتسريع الإرسال</label>
+ <p class="muted">${localStorage.getItem('sparkPin')?'قفل التطبيق مفعّل برقم سري على هذا الجهاز.':'قفل التطبيق غير مفعّل.'}</p>
+ <div class="row">
+  <button class="ghost" onclick="setAppPin()">${localStorage.getItem('sparkPin')?'تغيير الرقم السري':'تفعيل قفل برقم سري'}</button>
+  ${localStorage.getItem('sparkPin')?'<button class="ghost" onclick="removeAppPin()">إلغاء القفل</button>':''}
+ </div></div>
+
+ <div class="row" style="margin-top:14px"><button onclick="saveProfile()">حفظ</button>
+ <button class="ghost" onclick="stopPreview();closeModal()">إغلاق</button></div>
+ <hr style="border-color:var(--border)"><button class="ghost" style="width:100%" onclick="logout()">تسجيل الخروج</button>
+ <button class="danger" style="width:100%;margin-top:8px" onclick="deleteAccount()">حذف حسابي وبياناتي</button>
+ <p class="muted">النقل مشفّر HTTPS. التشفير الطرفي الكامل (E2EE) غير مدّعى في هذا الإصدار.</p>`);
+ const saveTheme=()=>{const pref={mode:$('#themeMode').value,
+   accent:loadThemePref().accent||'green',bg:$('#themeBg').value,
+   font:Number($('#themeFont').value)};
+  localStorage.setItem('sparkTheme',JSON.stringify(pref));applyTheme();};
+ $('#themeMode').onchange=saveTheme;$('#themeBg').onchange=saveTheme;
+ $('#themeFont').onchange=saveTheme;
+ $('#ringtoneSel').onchange=e=>{localStorage.setItem('sparkRingtone',e.target.value);
+  toast('حُفظت نغمة الرنين');};
+ $('#compressImg').onchange=e=>localStorage.setItem('sparkCompress',e.target.checked?'1':'0');
+ ['micSel','camSel','spkSel'].forEach(id=>{
+  $('#'+id).onchange=()=>{saveDevicePrefs();if(id!=='spkSel')prepareDevices(true);};});
+ fillDeviceSelects(dev);
+ $('#avatarInput').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+  const url=await resizeImage(f,256);try{await api('updateProfile',{avatar:url});await sync();$('#profileBtn').click();}catch(err){toast(err.message)}};
+};
+window.setAccent=id=>{const pref=loadThemePref();pref.accent=id;
+ localStorage.setItem('sparkTheme',JSON.stringify(pref));applyTheme();
+ $$('.swatch').forEach((el,i)=>el.classList.toggle('on',ACCENTS[i].id===id));};
+function loadDevicePrefs(){try{return JSON.parse(localStorage.getItem('sparkDevices')||'{}');}catch(e){return {};}}
+function saveDevicePrefs(){const d={mic:$('#micSel')?.value||'',cam:$('#camSel')?.value||'',
+ spk:$('#spkSel')?.value||''};localStorage.setItem('sparkDevices',JSON.stringify(d));return d;}
+function fillDeviceSelects(dev){
+ const set=(id,val)=>{const el=$('#'+id);if(el&&val&&![...el.options].some(o=>o.value===val)){
+   const o=document.createElement('option');o.value=val;o.textContent='جهاز محفوظ';el.appendChild(o);}
+  if(el)el.value=val||'';};
+ set('micSel',dev.mic);set('camSel',dev.cam);set('spkSel',dev.spk);}
+let previewStream=null,meterRaf=null;
+window.stopPreview=()=>{cancelAnimationFrame(meterRaf);
+ if(previewStream){previewStream.getTracks().forEach(t=>t.stop());previewStream=null;}
+ const v=$('#previewVideo');if(v){v.srcObject=null;v.classList.add('hidden');}};
+window.testSound=()=>{try{
+ audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();
+ if(audioCtx.state==='suspended')audioCtx.resume();
+ [523,659,784].forEach((f,i)=>playTone(f,audioCtx.currentTime+i*.22,.2,.12));
+ toast('إن سمعت ثلاث نغمات فالسماعة تعمل');}catch(e){toast('تعذر تشغيل الصوت');}};
+window.prepareDevices=async(keep,primed)=>{
+ unlockAudio();
+ const box=$('#deviceCheckResult');if(box)box.textContent='جارٍ طلب الإذن وفحص الأجهزة…';
+ const ph=$('#permHelp');if(ph){ph.classList.add('hidden');ph.innerHTML='';}
+ stopPreview();
+ // أندرويد: اطلب أذونات النظام أولاً بشرح عربي، ثم امنح طلبات
+ // WebView تلقائياً بما سُمح به. لا إذن يُمنح دون موافقة صاحب الجهاز.
+ if(!primed&&window.SparkAndroid&&window.SparkAndroid.requestMediaPermissions)
+  await requestAndroidMediaPermissions();
+ const dev=loadDevicePrefs();
+ const r=await (primed||acquireMedia(c=>navigator.mediaDevices.getUserMedia(c),true,facing,
+  {micId:$('#micSel')?.value||dev.mic,camId:$('#camSel')?.value||dev.cam,
+   stopOnDenied:currentPlatform()==='ios'}));
+ if(r.stream){
+  previewStream=r.stream;
+  const v=$('#previewVideo');
+  if(v&&r.video){v.srcObject=r.stream;v.classList.remove('hidden');}
+  if(r.audio)startMicMeter(r.stream);
+  localStorage.setItem('sparkDevicesReady','1');
+  const banner=$('#readyBanner');if(banner)banner.classList.add('hidden');
+ }
+ try{
+  const devs=await navigator.mediaDevices.enumerateDevices();
+  const fill=(id,kind,label)=>{const el=$('#'+id);if(!el)return;
+   const cur=el.value;
+   el.innerHTML='<option value="">'+label+'</option>'+devs.filter(d=>d.kind===kind)
+    .map((d,i)=>`<option value="${esc(d.deviceId)}">${esc(d.label||label+' '+(i+1))}</option>`).join('');
+   el.value=[...el.options].some(o=>o.value===cur)?cur:'';};
+  fill('micSel','audioinput','الميكروفون الافتراضي');
+  fill('camSel','videoinput','الكاميرا الافتراضية');
+  fill('spkSel','audiooutput','السماعة الافتراضية');
+  fillDeviceSelects(loadDevicePrefs());
+  const mics=devs.filter(d=>d.kind==='audioinput').length;
+  const cams=devs.filter(d=>d.kind==='videoinput').length;
+  if(box)box.innerHTML=(r.audio?'✅ الميكروفون جاهز':'⚠️ '+esc(mediaErrorAr(r.error,'ميكروفون')))+
+   '<br>'+(r.video?'✅ الكاميرا جاهزة':'⚠️ '+esc(mediaErrorAr(r.error,'كاميرا')))+
+   `<br>الأجهزة المرئية: ${mics} ميكروفون، ${cams} كاميرا. اختر أجهزتك وستُحفظ.`;
+  if(!r.audio||!r.video)showPermHelp(r.error);
+ }catch(e){if(box)box.textContent=mediaErrorAr(e,'ميكروفون أو كاميرا');}
+};
+// شرح أذونات الجوال وزر فتح الإعدادات/إعادة الفحص. لا يستطيع التطبيق
+// ولا الصفحة تغيير إعدادات المتصفح أو منح الإذن نيابة عن صاحب الجهاز؛
+// الموافقة بيده مرة واحدة، ونحن نطلبها في وقتها ونرشده إن رُفضت.
+function showPermHelp(error){
+ const ph=$('#permHelp');if(!ph)return;
+ const plat=currentPlatform();
+ const denied=error&&['NotAllowedError','SecurityError',
+  'PermissionDeniedError'].includes(error.name);
+ if(!denied){ph.classList.add('hidden');return;}
+ const android=!!(window.SparkAndroid&&window.SparkAndroid.openAppSettings);
+ ph.innerHTML='<p class="muted">🔐 '+esc(permStepsAr(plat))+'</p>'+
+  '<div class="row">'+
+  (android?'<button class="ghost" onclick="openAndroidAppSettings()">⚙️ فتح إعدادات التطبيق</button>':'')+
+  '<button class="ghost" onclick="prepareDevices()">🔄 إعادة الفحص بعد التفعيل</button></div>';
+ ph.classList.remove('hidden');}
+window.openAndroidAppSettings=()=>{try{window.SparkAndroid.openAppSettings();}catch(e){}};
+let androidPermResolve=null;
+window.__sparkMediaPermResult=(mic,cam)=>{
+ if(androidPermResolve){const r=androidPermResolve;androidPermResolve=null;
+  r({mic:!!mic,cam:!!cam});}};
+function requestAndroidMediaPermissions(){
+ return new Promise(resolve=>{
+  let done=false;
+  const finish=v=>{if(!done){done=true;resolve(v);}};
+  androidPermResolve=finish;
+  try{window.SparkAndroid.requestMediaPermissions();}
+  catch(e){finish(null);return;}
+  setTimeout(()=>finish(null),60000);});}
+function startMicMeter(stream){try{
+ audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();
+ const src=audioCtx.createMediaStreamSource(stream);
+ const an=audioCtx.createAnalyser();an.fftSize=256;src.connect(an);
+ const data=new Uint8Array(an.frequencyBinCount);
+ const tick=()=>{const el=$('#micMeter');if(!el||!previewStream)return;
+  an.getByteTimeDomainData(data);
+  let peak=0;data.forEach(v=>peak=Math.max(peak,Math.abs(v-128)));
+  el.style.width=Math.min(100,peak*1.6)+'%';
+  meterRaf=requestAnimationFrame(tick);};
+ tick();}catch(e){}}
+window.checkDevices=()=>window.prepareDevices();
+async function checkCallReadiness(){
+ const banner=$('#readyBanner');if(!banner)return;
+ if(localStorage.getItem('sparkDevicesReady')==='1'||
+    localStorage.getItem('sparkReadyDismissed')==='1')return;
+ let msg='📞 <b>تجهيز المكالمات:</b> امنح إذن الكاميرا والميكروفون مرة واحدة وافحص أجهزتك حتى تصبح كل مكالمة جاهزة.';
+ try{
+  const devs=await navigator.mediaDevices.enumerateDevices();
+  const mics=devs.filter(d=>d.kind==='audioinput');
+  const cams=devs.filter(d=>d.kind==='videoinput');
+  if(!mics.length&&!cams.length)
+   msg='📞 <b>تنبيه مكالمات:</b> لا يرى الجهاز ميكروفوناً ولا كاميرا. وصّل أحدهما ثم اضغط تجهيز المكالمات.';
+  else if(mics.some(d=>d.label)||cams.some(d=>d.label)){
+   localStorage.setItem('sparkDevicesReady','1');return;}
+ }catch(e){}
+ banner.innerHTML=msg+`<div class="row" style="margin-top:8px">
+  <button onclick="openDevicePrep()">تجهيز المكالمات</button>
+  <button class="ghost" onclick="dismissReady()">لاحقاً</button></div>`;
+ banner.classList.remove('hidden');}
+window.openDevicePrep=()=>{
+ // طلب الوسائط فوراً في نفس لمسة المستخدم قبل فتح الإعدادات،
+ // فلا يضيع سياق اللمسة الذي يشترطه Safari لطلب الإذن.
+ const dev=loadDevicePrefs();
+ const primed=acquireMedia(c=>navigator.mediaDevices.getUserMedia(c),true,facing,
+  {micId:dev.mic,camId:dev.cam,
+   stopOnDenied:currentPlatform()==='ios'});
+ $('#profileBtn').click();
+ window.prepareDevices(false,primed);};
+window.dismissReady=()=>{localStorage.setItem('sparkReadyDismissed','1');
+ $('#readyBanner').classList.add('hidden');};
+// ---- قفل التطبيق ----
+let appUnlocked=false;
+function maybeLock(){
+ if(!localStorage.getItem('sparkPin')||appUnlocked)return;
+ $('#lockOverlay').classList.remove('hidden');
+ setTimeout(()=>$('#lockPin')?.focus(),60);}
+$('#lockBtn').onclick=()=>{
+ if(checkPin($('#lockPin').value,localStorage.getItem('sparkPin'))){
+  appUnlocked=true;$('#lockPin').value='';$('#lockMsg').textContent='';
+  $('#lockOverlay').classList.add('hidden');}
+ else $('#lockMsg').textContent='الرقم السري غير صحيح';};
+$('#lockPin').addEventListener('keydown',e=>{if(e.key==='Enter')$('#lockBtn').click();});
+window.setAppPin=()=>{
+ const pin=prompt('أدخل رقماً سرياً من 4 أرقام على الأقل لقفل التطبيق على هذا الجهاز:');
+ if(pin===null)return;
+ if(!/^\d{4,}$/.test(pin))return toast('الرقم السري 4 أرقام على الأقل');
+ const pin2=prompt('أعد إدخال الرقم السري للتأكيد:');
+ if(pin2!==pin)return toast('الرقمان غير متطابقين');
+ const salt=Math.random().toString(36).slice(2,10);
+ localStorage.setItem('sparkPin',salt+'.'+pinHash(pin,salt));
+ appUnlocked=true;toast('فُعّل قفل التطبيق');$('#profileBtn').click();};
+window.removeAppPin=()=>{
+ const pin=prompt('أدخل الرقم السري الحالي لإلغاء القفل:');
+ if(pin===null)return;
+ if(!checkPin(pin,localStorage.getItem('sparkPin')))return toast('الرقم السري غير صحيح');
+ localStorage.removeItem('sparkPin');toast('أُلغي قفل التطبيق');$('#profileBtn').click();};
+function resizeImage(file,max){return new Promise((res,rej)=>{const img=new Image();
+ img.onload=()=>{const s=Math.min(1,max/Math.max(img.width,img.height));
+  const cv=document.createElement('canvas');cv.width=img.width*s;cv.height=img.height*s;
+  cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);res(cv.toDataURL('image/jpeg',.82));};
+ img.onerror=rej;img.src=URL.createObjectURL(file);});}
+window.saveProfile=async()=>{try{await api('updateProfile',{name:$('#profName').value,
+ status:$('#profStatus').value,
+ privacy:{lastSeen:$('#privSeen').value,avatar:$('#privAvatar').value,
+  status:$('#privStatus').value,readReceipts:$('#privReceipts').checked,
+  hideNotifContent:$('#privHideNotif').checked}});
+ stopPreview();closeModal();sync();toast('حُفظت الإعدادات والخصوصية');}catch(e){toast(e.message)}};
+window.logout=async()=>{try{await api('logout');}catch(e){}
+ token='';savedRemember=null;await clearPersistedRemember();
+ rememberClearDesktop();location.reload();};
+window.deleteAccount=async()=>{const p=prompt('حذف الحساب نهائياً. أدخل كلمة المرور للتأكيد:');if(!p)return;
+ try{await api('deleteAccount',{password:p});token='';savedRemember=null;
+  await clearPersistedRemember();rememberClearDesktop();location.reload();}
+ catch(e){toast(e.message)}};
+// ---- خيارات المحادثة والبحث ----
+$('#chatMenuBtn').onclick=()=>{const c=state.chats.find(x=>x.id===activeChat);if(!c)return;
+ modal(`<h3>${esc(chatTitle(c))}</h3>
+ ${c.type==='group'?`<p class="muted">الأعضاء: ${c.members.map(m=>esc(m.name)).join('، ')}</p>
+ <button class="ghost" style="width:100%;margin:5px 0" onclick="groupAddUi()">➕ إضافة أصدقاء للمجموعة</button>
+ <button class="danger" style="width:100%;margin:5px 0" onclick="groupLeave()">مغادرة المجموعة</button>`
+ :`<button class="ghost" style="width:100%;margin:5px 0" onclick="blockUser('${chatOther(c).id}')">حظر ${esc(chatOther(c).name)}</button>`}
+ <button class="ghost" style="width:100%;margin:5px 0" onclick="chatPref('pin')">${c.pref.pin?'إلغاء التثبيت':'📌 تثبيت المحادثة'}</button>
+ <button class="ghost" style="width:100%;margin:5px 0" onclick="chatPref('mute')">${c.pref.mute?'إلغاء الكتم':'🔇 كتم المحادثة'}</button>
+ <button class="ghost" style="width:100%;margin:5px 0" onclick="chatPref('archive')">${c.pref.archive?'إلغاء الأرشفة':'🗄️ أرشفة المحادثة'}</button>
+ <label>⏳ الرسائل ذاتية الاختفاء</label>
+ <select id="disappearSel">
+  ${[[0,'إيقاف'],[3600,'بعد ساعة'],[86400,'بعد يوم'],[604800,'بعد أسبوع']]
+   .map(([v,l])=>`<option value="${v}" ${Number(c.disappearSec||0)===v?'selected':''}>${l}</option>`).join('')}
+ </select>
+ <button class="ghost" style="width:100%;margin:5px 0" onclick="setDisappearing()">حفظ مدة الاختفاء</button>
+ <button class="ghost" style="width:100%;margin:5px 0" onclick="closeModal()">إغلاق</button>`);};
+window.setDisappearing=async()=>{try{
+ await api('setDisappearing',{chatId:activeChat,
+  seconds:Number($('#disappearSel').value)});
+ closeModal();sync();toast('حُفظت مدة اختفاء الرسائل');}catch(e){toast(e.message)}};
+window.chatPref=async k=>{const c=state.chats.find(x=>x.id===activeChat);
+ const p={pin:!!c.pref.pin,mute:!!c.pref.mute,archive:!!c.pref.archive};p[k]=!p[k];
+ try{await api('chatPref',{chatId:c.id,...p});closeModal();sync();}catch(e){toast(e.message)}};
+window.groupLeave=async()=>{if(!confirm('مغادرة المجموعة؟'))return;
+ try{await api('groupLeave',{chatId:activeChat});closeModal();activeChat=null;$('#app').classList.remove('chatOpen');
+ $('#chatView').classList.add('hidden');$('#empty').classList.remove('hidden');sync();}catch(e){toast(e.message)}};
+window.groupAddUi=()=>{const c=state.chats.find(x=>x.id===activeChat);
+ const cand=state.friends.filter(u=>!c.members.some(m=>m.id===u.id));
+ modal(`<h3>إضافة للمجموعة</h3>${cand.map(u=>`<label class="listItem">
+ <input type="checkbox" class="addMember" value="${u.id}" style="width:auto"><b>${esc(u.name)}</b></label>`).join('')||'<p class="muted">كل أصدقائك في المجموعة</p>'}
+ <div class="row" style="margin-top:12px"><button onclick="groupAdd()">إضافة</button>
+ <button class="ghost" onclick="closeModal()">إلغاء</button></div>`);};
+window.groupAdd=async()=>{try{await api('groupAdd',{chatId:activeChat,
+ memberIds:$$('.addMember:checked').map(x=>x.value)});closeModal();sync();}catch(e){toast(e.message)}};
+$('#searchMsgBtn').onclick=()=>{modal(`<h3>🔎 بحث في المحادثة</h3><input id="msgSearch" placeholder="اكتب كلمة">
+ <div id="msgResults"></div><button class="ghost" style="width:100%;margin-top:12px" onclick="closeModal()">إغلاق</button>`);
+ $('#msgSearch').oninput=e=>{const q=e.target.value.trim();const c=state.chats.find(x=>x.id===activeChat);
+  $('#msgResults').innerHTML=q?c.messages.filter(m=>m.text&&m.text.includes(q)).map(m=>
+   `<div class="listItem"><div class="grow">${esc(m.text)}<div class="muted">${fmtTime(m.t)}</div></div></div>`).join('')
+   ||'<p class="muted">لا نتائج</p>':'';};};
+// ---- الملفات ----
+$('#attachBtn').onclick=()=>{if(!activeChat)return toast('اختر محادثة أولاً');$('#fileInput').click();};
+$('#fileInput').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)uploadFile(f,'file');};
+function fnvClient(str){let h=0x811c9dc5;
+ for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=(h*0x01000193)>>>0;}
+ return h.toString(16);}
+async function maybeCompressImage(file){
+ if(localStorage.getItem('sparkCompress')==='0')return file;
+ if(!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size<500*1024)return file;
+ try{
+  const url=await resizeImage(file,1600);
+  const blob=await (await fetch(url)).blob();
+  if(blob.size>=file.size)return file;
+  return new File([blob],file.name.replace(/\.[^.]+$/,'')+'.jpg',
+   {type:'image/jpeg',lastModified:file.lastModified});
+ }catch(e){return file;}}
+async function uploadFile(file,kind){
+ file=await maybeCompressImage(file);
+ if(file.size>MAX_FILE)return toast('الملف أكبر من الحد الأقصى 8 ميغابايت');
+ const ext=file.name.split('.').pop().toLowerCase();
+ if(['exe','bat','cmd','com','scr','msi','ps1','vbs','js','jar','apk','dll'].includes(ext))
+  return toast('نوع الملف التنفيذي .'+ext+' مرفوض أمنياً');
+ const buf=new Uint8Array(await file.arrayBuffer());
+ const CH=384*1024;const chunks=[];
+ for(let i=0;i<buf.length;i+=CH){let str='';const part=buf.subarray(i,i+CH);
+  for(let j=0;j<part.length;j+=8192)str+=String.fromCharCode(...part.subarray(j,j+8192));
+  chunks.push(btoa(str));}
+ const expectedB64Len=chunks.reduce((a,c)=>a+c.length,0);
+ const uploadKey=[activeChat,file.name,file.size,file.lastModified||0].join('|');
+ $('#progressWrap').classList.remove('hidden');$('#progressBar').style.width='0%';
+ showLoading('جارٍ إرسال الملف…');
+ const sendChunk=async(uploadId,i)=>{
+  let lastErr=null;
+  for(let attempt=0;attempt<3;attempt++){
+   try{await api('fileChunk',{uploadId,index:i,data:chunks[i],
+     checksum:fnvClient(chunks[i])});return;}
+   catch(e){lastErr=e;
+    if(attempt<2){setLoadingText('انقطع إرسال جزء من الملف، إعادة المحاولة…');
+     await new Promise(r=>setTimeout(r,1500*(attempt+1)));}}}
+  throw lastErr;};
+ try{const init=await api('fileInit',{chatId:activeChat,name:file.name,
+   mime:file.type||'application/octet-stream',size:file.size,kind,
+   replyTo:replyTo||'',totalChunks:chunks.length,uploadKey,expectedB64Len});
+  const received=new Set(init.received||[]);
+  if(init.resumed&&received.size)
+   setLoadingText('استئناف إرسال الملف من حيث توقف…');
+  for(let i=0;i<chunks.length;i++){
+   if(!received.has(i))await sendChunk(init.uploadId,i);
+   $('#progressBar').style.width=Math.round((i+1)/chunks.length*100)+'%';}
+  try{await api('fileFinish',{uploadId:init.uploadId});}
+  catch(e){
+   // الخادم يخبرنا بالأجزاء الناقصة فنعيد إرسالها فقط
+   const missing=e.missing||[];
+   if(!missing.length)throw e;
+   setLoadingText('إعادة إرسال الأجزاء الناقصة…');
+   for(const i of missing)await sendChunk(init.uploadId,i);
+   await api('fileFinish',{uploadId:init.uploadId});}
+  clearReply();await sync();renderChat(true);toast('أُرسل الملف');
+ }catch(e){toast(e.message+' — أعد إرفاق الملف نفسه وسيستأنف من حيث توقف');}
+ finally{$('#progressWrap').classList.add('hidden');hideLoading();}
+}
+// ---- رسالة صوتية ----
+let recorder=null,recChunks=[],recStream=null;
+$('#voiceBtn').onclick=async()=>{unlockAudio();
+ if(recorder&&recorder.state==='recording'){recorder.stop();return;}
+ if(!activeChat)return toast('اختر محادثة أولاً');
+ try{const dp=loadDevicePrefs();
+  recStream=await navigator.mediaDevices.getUserMedia(
+   {audio:dp.mic?{deviceId:{ideal:dp.mic}}:true});
+  recorder=new MediaRecorder(recStream);recChunks=[];
+  recorder.ondataavailable=e=>recChunks.push(e.data);
+  recorder.onstop=async()=>{recStream.getTracks().forEach(t=>t.stop());$('#voiceBtn').textContent='🎤';
+   const blob=new Blob(recChunks,{type:recorder.mimeType||'audio/webm'});
+   uploadFile(new File([blob],'رسالة-صوتية.webm',{type:blob.type}),'voice');};
+  recorder.start();$('#voiceBtn').textContent='⏹️';toast('جارٍ التسجيل… اضغط ⏹️ للإرسال');
+ }catch(e){toast(mediaErrorAr(e,'ميكروفون'))}
+};
+// ---- المكالمات WebRTC ----
+let pc=null,localStream=null,currentCall=null,iceQueue={},localIceBuffer=[],callTimer=null,facing='user',speakerOn=true;
+let remoteStream=null,remoteLevelRaf=null,remoteWatchTimer=null,remoteAnalyser=null;
+const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]};
+function newPc(){pc=new RTCPeerConnection(ICE);
+ pc.ontrack=e=>{
+  // اجمع المسارات في تدفق واحد (قد تصل الصوت والصورة منفصلين) وشغّله
+  // فوراً بصوت كامل؛ إن حجب المتصفح التشغيل التلقائي يظهر زر التشغيل.
+  if(!remoteStream)remoteStream=new MediaStream();
+  if(!remoteStream.getTracks().includes(e.track))remoteStream.addTrack(e.track);
+  e.track.onunmute=()=>{playRemoteSound(false);checkRemoteAudio();};
+  e.track.onmute=()=>checkRemoteAudio();
+  e.track.onended=()=>checkRemoteAudio();
+  const v=$('#remoteVideo');
+  if(v.srcObject!==remoteStream)v.srcObject=remoteStream;
+  playRemoteSound(false);startRemoteLevel();checkRemoteAudio();};
+ pc.onicecandidate=e=>{if(!e.candidate)return;if(currentCall)api('signalSend',{callId:currentCall,type:'ice',data:e.candidate}).catch(()=>{});else localIceBuffer.push(e.candidate);};
+ pc.onconnectionstatechange=()=>{
+  if(pc.connectionState==='connected'&&callAnsweredAt)startCallElapsed();
+  else if(['failed','disconnected'].includes(pc.connectionState))
+   setCallState('تعذر إتمام الاتصال — قد تكون الشبكة مقيدة (لا خادم TURN). جرّب شبكة أخرى.',false);};
+ return pc;}
+// MEDIA-LOGIC-START
+function detectPlatform(ua,touchPoints){
+ ua=String(ua||'');
+ const touch=Number(touchPoints)||0;
+ if(/Android/i.test(ua))return 'android';
+ if(/iPhone|iPad|iPod/i.test(ua))return 'ios';
+ if(/Windows/i.test(ua))return 'windows';
+ // آيفون/آيباد بوكيل Safari المكتبي يظهر Macintosh، لكن نقاط اللمس
+ // المتعددة تفضحه: ماك الحقيقي بلا شاشة لمس.
+ if(/Macintosh|Mac OS/i.test(ua))return touch>1?'ios':'mac';
+ return 'other';}
+function currentPlatform(){
+ return detectPlatform(typeof navigator!=='undefined'?navigator.userAgent:'',
+  typeof navigator!=='undefined'?navigator.maxTouchPoints:0);}
+function mediaErrorAr(e,what,platform){
+ const name=(e&&e.name)||'';
+ const plat=platform||currentPlatform();
+ if(name==='NotFoundError'||name==='OverconstrainedError'||name==='DevicesNotFoundError')
+  return 'لا يوجد '+(what||'ميكروفون أو كاميرا')+' موصول بالجهاز. وصّل الجهاز أو اختر جهازاً آخر من «تجهيز المكالمات» في الإعدادات ثم أعد المحاولة.';
+ if(name==='NotAllowedError'||name==='SecurityError'||name==='PermissionDeniedError'){
+  const steps={
+   windows:'من ويندوز: الإعدادات ← الخصوصية ← الميكروفون/الكاميرا ← السماح لتطبيقات سطح المكتب، ثم أعد المحاولة.',
+   android:'من أندرويد: الإعدادات ← التطبيقات ← SparkChat ← الأذونات ← فعّل الكاميرا والميكروفون، ثم أعد المحاولة.',
+   ios:'من آيفون: الإعدادات ← التطبيقات ← Safari ← الكاميرا/الميكروفون ← السماح، أو اضغط aA في شريط العنوان ← إعدادات الموقع ← الميكروفون/الكاميرا ← السماح، ثم أعد المحاولة.',
+   mac:'من ماك: إعدادات النظام ← الخصوصية والأمان ← الكاميرا/الميكروفون ← فعّل التطبيق، ثم أعد المحاولة.'};
+  return 'إذن '+(what||'الميكروفون والكاميرا')+' مرفوض. '+(steps[plat]||steps.windows);}
+ if(name==='NotReadableError'||name==='AbortError'||name==='TrackStartError')
+  return 'تعذر فتح '+(what||'الميكروفون أو الكاميرا')+'، فقد يكون مستخدماً في برنامج آخر. أغلق البرنامج الآخر ثم أعد المحاولة.';
+ return 'تعذر الوصول إلى '+(what||'الميكروفون أو الكاميرا')+'. تأكد من توصيل الجهاز ومنح الإذن من «تجهيز المكالمات» ثم أعد المحاولة.';
+}
+async function acquireMedia(gum,video,facingMode,opts){
+ opts=opts||{};
+ const audio=opts.micId?{deviceId:{ideal:opts.micId}}:true;
+ const camBase=opts.camId?{deviceId:{ideal:opts.camId}}
+  :{facingMode:{ideal:facingMode||'user'}};
+ const vHi={...camBase,width:{ideal:1280},height:{ideal:720}};
+ const vLo={...camBase,width:{ideal:640},height:{ideal:480}};
+ const vAny=opts.camId?true:{facingMode:{ideal:facingMode||'user'}};
+ // قيود أخف تدريجياً قبل الاستسلام، ولا تفشل المكالمة لجهاز واحد
+ const attempts=video
+  ?[{audio,video:vHi},{audio,video:vLo},{audio,video:vAny},
+    {audio},{audio:true},{video:vLo},{video:true}]
+  :[{audio},{audio:true}];
+ let lastError=null;
+ for(const c of attempts){
+  try{const stream=await gum(c);
+   const kinds=stream.getTracks().map(t=>t.kind);
+   return {stream,audio:kinds.includes('audio'),video:kinds.includes('video'),error:lastError};
+  }catch(e){lastError=e;
+   // Safari: إعادة الطلب بعد الرفض تفقد سياق لمسة المستخدم وتُرفض
+   // تلقائياً، فنتوقف عند أول رفض إذن بدل محاولات محكوم عليها.
+   if(opts.stopOnDenied&&['NotAllowedError','SecurityError',
+      'PermissionDeniedError'].includes(e&&e.name))break;}
+ }
+ return {stream:null,audio:false,video:false,error:lastError};
+}
+function audioUnlockNeeded(state){return state==='suspended'||state==='interrupted';}
+function permStepsAr(platform){
+ const steps={
+  android:'فعّل الكاميرا والميكروفون من: الإعدادات ← التطبيقات ← SparkChat ← الأذونات، أو اضغط «فتح إعدادات التطبيق» ثم ارجع واضغط «إعادة الفحص». الموافقة بيدك مرة واحدة؛ لا يستطيع التطبيق منح الإذن لنفسه.',
+  ios:'فعّل الميكروفون والكاميرا من: aA في شريط عنوان Safari ← إعدادات الموقع ← الميكروفون/الكاميرا ← السماح، أو الإعدادات ← التطبيقات ← Safari ← الميكروفون/الكاميرا ← السماح، ثم ارجع واضغط «إعادة الفحص». الموافقة بيدك مرة واحدة؛ لا تستطيع الصفحة تغيير إعدادات متصفحك.',
+  windows:'فعّل الكاميرا والميكروفون من: الإعدادات ← الخصوصية ← الميكروفون/الكاميرا ← السماح لتطبيقات سطح المكتب، ثم اضغط «إعادة الفحص».',
+  mac:'فعّل الكاميرا والميكروفون من: إعدادات النظام ← الخصوصية والأمان ← الكاميرا/الميكروفون، ثم اضغط «إعادة الفحص».'};
+ return steps[platform]||steps.windows;}
+// حالة صوت الطرف الآخر: ok يصل، waiting لم يحن الحكم، missing لا مسار
+// صوتي بعد مهلة، muted المسار موجود لكنه مكتوم/منتهٍ من جهة الطرف الآخر.
+function remoteAudioStatus(o){
+ o=o||{};
+ if(!o.answered)return 'waiting';
+ if(o.hasAudioTrack&&!o.trackMuted&&!o.trackEnded)return 'ok';
+ if(o.hasAudioTrack&&(o.trackMuted||o.trackEnded))return 'muted';
+ return (o.elapsedMs||0)>=(o.graceMs||6000)?'missing':'waiting';}
+function remoteAudioWarnAr(status){
+ if(status==='missing')
+  return '⚠️ لا يصل صوت من الطرف الآخر. قد يكون ميكروفونه مكتوماً أو إذنه مرفوضاً عنده، أو الشبكة تحجب الصوت. اطلب منه فحص «تجهيز المكالمات».';
+ if(status==='muted')
+  return '⚠️ صوت الطرف الآخر مكتوم من جهته حالياً.';
+ return '';}
+// MEDIA-LOGIC-END
+// ---- سماع صوت الطرف الآخر ----
+// أسباب الصمت الشائعة: تشغيل تلقائي محجوب، عنصر مكتوم/صوت منخفض،
+// مسار لم يصل، أو ميكروفون الطرف الآخر. نعالجها كلها صراحة.
+window.playRemoteSound=async(fromTap)=>{
+ unlockAudio();
+ const v=$('#remoteVideo');if(!v)return false;
+ v.muted=false;v.volume=1;
+ if(remoteStream&&v.srcObject!==remoteStream)v.srcObject=remoteStream;
+ try{await v.play();
+  const b=$('#playSoundBtn');if(b)b.classList.add('hidden');
+  return true;}
+ catch(e){
+  const b=$('#playSoundBtn');if(b)b.classList.remove('hidden');
+  if(fromTap)toast('تعذر تشغيل الصوت، ارفع صوت الجهاز ثم اضغط «تشغيل الصوت» مجدداً');
+  return false;}};
+function startRemoteLevel(){
+ const wrap=$('#remoteLevelWrap');if(wrap)wrap.classList.remove('hidden');
+ cancelAnimationFrame(remoteLevelRaf);
+ try{
+  if(!remoteStream||!remoteStream.getAudioTracks().length)return;
+  unlockAudio();
+  if(!audioCtx)return;
+  const src=audioCtx.createMediaStreamSource(remoteStream);
+  remoteAnalyser=audioCtx.createAnalyser();remoteAnalyser.fftSize=256;
+  src.connect(remoteAnalyser);
+  const data=new Uint8Array(remoteAnalyser.frequencyBinCount);
+  const tick=()=>{const bar=$('#remoteLevelBar');
+   if(!bar||!remoteStream||!currentCall&&!ringingCall)return;
+   remoteAnalyser.getByteTimeDomainData(data);
+   let peak=0;data.forEach(v=>peak=Math.max(peak,Math.abs(v-128)));
+   bar.style.width=Math.min(100,peak*1.8)+'%';
+   remoteLevelRaf=requestAnimationFrame(tick);};
+  tick();}catch(e){}}
+function checkRemoteAudio(){
+ const tracks=remoteStream?remoteStream.getAudioTracks():[];
+ const t=tracks[0];
+ const status=remoteAudioStatus({
+  answered:!!callAnsweredAt,hasAudioTrack:!!t,
+  trackMuted:!!(t&&t.muted),trackEnded:!!(t&&t.readyState==='ended'),
+  elapsedMs:callAnsweredAt?Date.now()-callAnsweredAt:0,graceMs:6000});
+ const warn=$('#callWarn');if(!warn)return status;
+ const text=remoteAudioWarnAr(status);
+ warn.textContent=text;warn.classList.toggle('hidden',!text);
+ return status;}
+function startRemoteWatch(){
+ clearInterval(remoteWatchTimer);
+ remoteWatchTimer=setInterval(()=>{checkRemoteAudio();
+  // إعادة محاولة تشغيل هادئة إن كان العنصر متوقفاً والمسار موجوداً
+  const v=$('#remoteVideo');
+  if(v&&remoteStream&&v.paused&&callAnsweredAt)playRemoteSound(false);},1500);}
+function stopRemoteAudio(){
+ clearInterval(remoteWatchTimer);remoteWatchTimer=null;
+ cancelAnimationFrame(remoteLevelRaf);remoteLevelRaf=null;
+ remoteAnalyser=null;remoteStream=null;
+ const wrap=$('#remoteLevelWrap');if(wrap)wrap.classList.add('hidden');
+ const bar=$('#remoteLevelBar');if(bar)bar.style.width='0';
+ const warn=$('#callWarn');if(warn){warn.textContent='';warn.classList.add('hidden');}
+ const b=$('#playSoundBtn');if(b)b.classList.add('hidden');
+ try{if(window.SparkAndroid&&window.SparkAndroid.setCallAudio)
+  window.SparkAndroid.setCallAudio(false,speakerOn);}catch(e){}}
+function androidCallAudio(on){
+ try{if(window.SparkAndroid&&window.SparkAndroid.setCallAudio)
+  window.SparkAndroid.setCallAudio(!!on,speakerOn);}catch(e){}}
+// طلب الوسائط يبدأ فوراً داخل معالج لمسة المستخدم نفسه: في Safari
+// أي خطوة وسيطة قبل getUserMedia قد تُفقد سياق اللمسة فيُرفض الإذن
+// دون ظهور طلب. لذلك تُستدعى primeCallMedia أول سطر في معالج الضغط.
+function primeCallMedia(video){
+ const devPrefs=loadDevicePrefs();
+ return acquireMedia(c=>navigator.mediaDevices.getUserMedia(c),video,facing,
+  {micId:devPrefs.mic,camId:devPrefs.cam,
+   stopOnDenied:currentPlatform()==='ios'});}
+async function getMedia(video,primed){
+ const r=await (primed||primeCallMedia(video));
+ localStream=r.stream;
+ if(localStream){
+  $('#localVideo').srcObject=localStream;
+  $('#localVideo').style.display=r.video?'block':'none';
+  localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
+ }else{$('#localVideo').srcObject=null;$('#localVideo').style.display='none';}
+ if(!r.audio)pc.addTransceiver('audio',{direction:'recvonly'});
+ if(video&&!r.video)pc.addTransceiver('video',{direction:'recvonly'});
+ if(!r.audio&&!r.video)
+  toast(video
+   ?'لا ميكروفون ولا كاميرا متاحة: '+mediaErrorAr(r.error)+' ستتابع المكالمة استقبالاً فقط، تسمع الطرف الآخر وتراه دون أن يسمعك أو يراك.'
+   :'لا ميكروفون متاح: '+mediaErrorAr(r.error,'ميكروفون')+' ستتابع المكالمة استقبالاً فقط، تسمع الطرف الآخر دون أن يسمعك.');
+ else if(!r.audio)
+  toast('لا ميكروفون متاح: '+mediaErrorAr(r.error,'ميكروفون')+' ستتابع المكالمة دون صوت منك.');
+ else if(video&&!r.video)
+  toast('لا كاميرا متاحة: '+mediaErrorAr(r.error,'كاميرا')+' ستتابع المكالمة صوتاً فقط.');
+ return r;
+}
+window.checkDevices=async()=>{
+ const box=$('#deviceCheckResult');if(box)box.textContent='جارٍ الفحص…';
+ try{
+  const devs=await navigator.mediaDevices.enumerateDevices();
+  const mics=devs.filter(d=>d.kind==='audioinput'),cams=devs.filter(d=>d.kind==='videoinput');
+  const names=list=>list.length?list.map((d,i)=>esc(d.label||('جهاز '+(i+1)+' — الاسم مخفي حتى منح الإذن'))).join('، '):'لا شيء';
+  if(box)box.innerHTML='🎤 الميكروفونات: <b>'+mics.length+'</b> ('+names(mics)+')<br>📹 الكاميرات: <b>'+cams.length+'</b> ('+names(cams)+')';
+ }catch(e){if(box)box.textContent=mediaErrorAr(e,'ميكروفون أو كاميرا');}
+};
+let ringTimer=null,ringNodes=[],callAnsweredAt=0,callElapsedTimer=null,callIsVideo=false;
+let ringAudio=null,ringSession=0,ringBlobUrl='',ringWarmPromise=null;
+function currentRingtoneId(){return pickRingtone(localStorage.getItem('sparkRingtone')).id;}
+function playTone(freq,start,dur,vol){
+ const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+ o.type='sine';o.frequency.value=freq;
+ g.gain.setValueAtTime(0.0001,start);
+ g.gain.exponentialRampToValueAtTime(vol,start+0.03);
+ g.gain.exponentialRampToValueAtTime(0.0001,start+dur);
+ o.connect(g).connect(audioCtx.destination);o.start(start);o.stop(start+dur+0.05);
+ ringNodes.push(o);}
+function startGeneratedRingtone(ring,vol){
+ try{
+  audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();
+  if(audioCtx.state==='suspended')audioCtx.resume();
+  const playOnce=()=>{if(!audioCtx)return;const t0=audioCtx.currentTime+0.02;
+   ring.notes.forEach(n=>playTone(n[0],t0+n[2],n[1],vol));};
+  playOnce();clearInterval(ringTimer);
+  ringTimer=setInterval(playOnce,ring.period*1000);
+ }catch(e){}}
+// Cache Ahmed's ringtone file on the device (Cache Storage where available,
+// plain HTTP cache otherwise) so an incoming call rings instantly and even
+// offline after the first successful load. Never blocks the UI.
+function warmRingtoneCache(){
+ if(ringWarmPromise)return ringWarmPromise;
+ ringWarmPromise=(async()=>{
+  try{
+   if(!window.caches)return '';
+   const cache=await caches.open('spark-assets-v1');
+   let res=await cache.match(SPARK_RINGTONE_URL);
+   if(!res){res=await fetch(SPARK_RINGTONE_URL,{mode:'cors'});
+    if(!res.ok)throw new Error('ringtone fetch '+res.status);
+    await cache.put(SPARK_RINGTONE_URL,res.clone());}
+   const blob=await res.blob();
+   if(blob&&blob.size>1000){
+    if(ringBlobUrl)URL.revokeObjectURL(ringBlobUrl);
+    ringBlobUrl=URL.createObjectURL(blob);}
+  }catch(e){}
+  return ringBlobUrl;})();
+ return ringWarmPromise;}
+function startRingtone(kind){
+ stopRingtone();
+ const session=++ringSession;
+ if(kind==='outgoing'){
+  startGeneratedRingtone({notes:[[440,.9,0]],period:2.4},0.035);return;}
+ const ring=pickRingtone(localStorage.getItem('sparkRingtone'));
+ if(!ring.url){startGeneratedRingtone(ring,0.14);return;}
+ // Ahmed's ringtone file, looped until accept/reject/end. Any load or
+ // playback failure falls back to the generated tone so a call never
+ // rings silently.
+ const fallback=()=>{if(session===ringSession&&!ringTimer)
+   startGeneratedRingtone(ring,0.14);};
+ (async()=>{
+  await warmRingtoneCache();
+  if(session!==ringSession)return;
+  try{
+   ringAudio=ringAudio||new Audio();
+   ringAudio.loop=true;ringAudio.volume=0.85;ringAudio.preload='auto';
+   ringAudio.onerror=fallback;
+   ringAudio.src=ringBlobUrl||ring.url;
+   ringAudio.currentTime=0;
+   const pr=ringAudio.play();
+   if(pr&&pr.catch)pr.catch(fallback);
+  }catch(e){fallback();}
+ })();}
+function stopRingtone(){ringSession++;clearInterval(ringTimer);ringTimer=null;
+ ringNodes.forEach(o=>{try{o.stop();}catch(e){}});ringNodes=[];
+ if(ringAudio){try{ringAudio.pause();ringAudio.currentTime=0;
+  ringAudio.onerror=null;}catch(e){}}}
+window.previewRingtone=()=>{startRingtone('incoming');
+ const ms=currentRingtoneId()==='spark'?6000:3200;
+ setTimeout(()=>{if(!ringingCall&&!currentCall)stopRingtone();},ms);};
+function startCallElapsed(){
+ callAnsweredAt=Date.now();stopRingtone();clearInterval(callElapsedTimer);
+ androidCallAudio(true);playRemoteSound(false);startRemoteLevel();
+ startRemoteWatch();checkRemoteAudio();
+ const tick=()=>setCallState('متصل · '+
+  toArabicDigits(fmtDuration((Date.now()-callAnsweredAt)/1000)),false);
+ tick();callElapsedTimer=setInterval(tick,1000);}
+function setCallState(text,spinning=true){
+ $('#callState').textContent=text;
+ $('#callRing').classList.toggle('noSpin',!spinning);}
+function showCall(name,video,user){unlockAudio();androidCallAudio(true);
+ $('#callUi').classList.remove('hidden');
+ $('#callName').textContent=name;
+ $('#callType').textContent=video?'مكالمة فيديو':'مكالمة صوتية';
+ $('#callAvatar').innerHTML=user&&user.avatar
+  ?`<img src="${user.avatar}">`:(video?'📹':'📞');
+ $('#camBtn').style.display=video?'':'none';$('#switchCamBtn').style.display=video?'':'none';
+ setCallState(video?'جارٍ تجهيز الكاميرا والميكروفون…':'جارٍ تجهيز الميكروفون…');}
+async function startCall(video,primed){
+ const c=state.chats.find(x=>x.id===activeChat);
+ if(!c||c.type!=='direct'){
+  if(primed)primed.then(r=>{if(r.stream)r.stream.getTracks().forEach(t=>t.stop());}).catch(()=>{});
+  return toast('الاتصال لمحادثة فردية مع صديق');}
+ const other=chatOther(c);callIsVideo=video;callAnsweredAt=0;
+ showCall(other.name,video,other);
+ try{newPc();await getMedia(video,primed);
+  setCallState('جارٍ الاتصال…');
+  const offer=await pc.createOffer();await pc.setLocalDescription(offer);
+  const j=await api('callInvite',{to:other.id,video,offer,chatId:c.id});currentCall=j.callId;
+  setCallState('جارٍ الاتصال… بانتظار وصول الطلب');
+  startRingtone('outgoing');sync();
+  for(const c of localIceBuffer)api('signalSend',{callId:currentCall,type:'ice',data:c}).catch(()=>{});
+  localIceBuffer=[];
+  callTimer=setTimeout(()=>{if(currentCall)endCall(true);toast('لا رد على المكالمة');},45000);
+ }catch(e){toast('تعذر بدء المكالمة، أعد المحاولة بعد لحظات');cleanupCall();sync();}
+}
+$('#voiceCallBtn').onclick=()=>{unlockAudio();const primed=primeCallMedia(false);startCall(false,primed);};
+$('#videoCallBtn').onclick=()=>{unlockAudio();const primed=primeCallMedia(true);startCall(true,primed);};
+async function acceptCall(call,primed){
+ showCall(call.from.name,call.video,call.from);currentCall=call.id;
+ try{newPc();await getMedia(call.video,primed);
+  setCallState('جارٍ الاتصال…');
+  await pc.setRemoteDescription(call.offer);
+  for(const c of (iceQueue[call.id]||[])){try{await pc.addIceCandidate(c);}catch(e){}}
+  delete iceQueue[call.id];
+  const answer=await pc.createAnswer();await pc.setLocalDescription(answer);
+  await api('callRespond',{callId:call.id,accept:true,answer});
+  startCallElapsed();
+ }catch(e){toast('تعذر قبول المكالمة، أعد المحاولة بعد لحظات');
+  api('callRespond',{callId:call.id,accept:false}).catch(()=>{});cleanupCall();}
+}
+function cleanupCall(){clearTimeout(callTimer);clearInterval(callElapsedTimer);
+ stopRingtone();stopRemoteAudio();currentCall=null;callAnsweredAt=0;
+ if(pc){pc.close();pc=null;}if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}
+ $('#remoteVideo').srcObject=null;$('#localVideo').srcObject=null;$('#callUi').classList.add('hidden');}
+async function endCall(notify){const id=currentCall;cleanupCall();
+ if(id&&notify){try{await api('callLog',{callId:id});}catch(e){}
+  sync();}}
+$('#endCallBtn').onclick=()=>endCall(true);
+$('#muteBtn').onclick=()=>{if(!localStream)return;const t=localStream.getAudioTracks()[0];
+ t.enabled=!t.enabled;$('#muteBtn').textContent=t.enabled?'🎤':'🔇';};
+$('#camBtn').onclick=()=>{if(!localStream)return;const t=localStream.getVideoTracks()[0];if(!t)return;
+ t.enabled=!t.enabled;$('#camBtn').textContent=t.enabled?'📹':'🚫';};
+$('#switchCamBtn').onclick=async()=>{facing=facing==='user'?'environment':'user';
+ try{
+  let constraint={video:{facingMode:{ideal:facing}}};
+  try{const cams=(await navigator.mediaDevices.enumerateDevices())
+    .filter(d=>d.kind==='videoinput'&&d.deviceId);
+   if(cams.length>1){const cur=localStream?.getVideoTracks()[0]?.getSettings()?.deviceId;
+    const idx=cams.findIndex(d=>d.deviceId===cur);
+    const next=cams[(idx+1)%cams.length];
+    constraint={video:{deviceId:{exact:next.deviceId}}};}}catch(e){}
+  const s=await navigator.mediaDevices.getUserMedia(constraint);
+  const track=s.getVideoTracks()[0];if(!track)throw Object.assign(new Error('no cam'),{name:'NotFoundError'});
+  const sender=pc.getSenders().find(x=>x.track&&x.track.kind==='video');
+  if(sender)await sender.replaceTrack(track);
+  if(localStream){localStream.getVideoTracks().forEach(t=>{t.stop();localStream.removeTrack(t);});
+   localStream.addTrack(track);}else localStream=s;
+  $('#localVideo').srcObject=localStream;$('#localVideo').style.display='block';
+ }catch(e){toast('تعذر تبديل الكاميرا: '+mediaErrorAr(e,'كاميرا')+' المكالمة مستمرة كما هي.')}};
+$('#speakerBtn').onclick=async()=>{unlockAudio();
+ speakerOn=!speakerOn;$('#speakerBtn').textContent=speakerOn?'🔊':'🔈';
+ androidCallAudio(true);
+ try{const v=$('#remoteVideo');
+  if(v.setSinkId)await v.setSinkId(speakerOn?(loadDevicePrefs().spk||''): 'communications');
+ }catch(e){}
+ playRemoteSound(false);
+ toast(speakerOn?'مكبر الصوت يعمل':'سماعة الأذن تعمل');};
+let ringingCall=null;
+function handleCalls(j){
+ (j.signals||[]).filter(s=>{if(seenSignalIds.has(s.id))return false;seenSignalIds.add(s.id);return true;}).forEach(async s=>{
+  if(s.type==='answer'&&pc&&s.callId===currentCall){await pc.setRemoteDescription(s.data);
+   for(const c of (iceQueue[s.callId]||[])){try{await pc.addIceCandidate(c);}catch(e){}}
+   delete iceQueue[s.callId];
+   clearTimeout(callTimer);startCallElapsed();}
+  else if(s.type==='ice'){if(pc&&s.callId===currentCall&&pc.remoteDescription){
+     try{await pc.addIceCandidate(s.data);}catch(e){}}
+   else{(iceQueue[s.callId]=iceQueue[s.callId]||[]).push(s.data);}}
+  else if(s.type==='end'&&s.callId===currentCall){toast('انتهت المكالمة');cleanupCall();sync();}
+ });
+ const myRinging=(j.calls||[]).find(c=>c.id===currentCall);
+ if(myRinging&&myRinging.ringingAt&&!callAnsweredAt)
+  setCallState('يرن عند الطرف الآخر…');
+ const inc=(j.incomingCalls||[])[0];
+ if(inc&&!ackedCalls.has(inc.id)){ackedCalls.add(inc.id);
+  api('callAck',{callId:inc.id}).catch(()=>{});}
+ if(!inc&&ringingCall){ringingCall=null;stopRingtone();closeModal();toast('مكالمة فائتة');}
+ if(inc&&!currentCall&&ringingCall!==inc.id){ringingCall=inc.id;startRingtone('incoming');
+  modal(`<div style="text-align:center">
+  <div class="callRing">${inc.from.avatar?`<img src="${inc.from.avatar}">`
+    :`<div id="callAvatar">${inc.video?'📹':'📞'}</div>`}</div>
+  <h3>${esc(inc.from.name)}</h3><p class="muted">${inc.video?'مكالمة فيديو واردة':'مكالمة صوتية واردة'}</p>
+  <div class="row"><button onclick="answerIncoming(true)">✅ قبول</button>
+  <button class="danger" onclick="answerIncoming(false)">رفض</button></div></div>`);
+  window._incoming=inc;}
+ const mine=(j.calls||[]).find(c=>c.id===currentCall);
+ if(mine&&mine.status==='rejected'){toast('رُفضت المكالمة');cleanupCall();sync();}
+}
+window.answerIncoming=async accept=>{unlockAudio();const inc=window._incoming;
+ const primed=accept?primeCallMedia(!!inc.video):null;
+ closeModal();ringingCall=null;stopRingtone();
+ if(accept)acceptCall(inc,primed);
+ else{try{await api('callRespond',{callId:inc.id,accept:false});}catch(e){}sync();}};
+// ---- تحديث سطح المكتب ----
+async function checkUpdate(){
+ try{if(!window.require)return;const {ipcRenderer}=window.require('electron');
+  const cfg=await ipcRenderer.invoke('update:config');if(!cfg)return;
+  for(const url of cfg.manifestUrls){const r=await ipcRenderer.invoke('update:manifest',url);
+   if(r.ok&&r.manifest){const info=await ipcRenderer.invoke('app:info');
+    const arch=info.arch==='ia32'?'x86':'x64';
+    if(compareSemver(r.manifest.version,VERSION)>0&&r.manifest.downloads?.[arch]){
+     toast('يوجد تحديث '+r.manifest.version+' — يُنزَّل ويُثبَّت آلياً');
+     ipcRenderer.on('update:progress',(e,p)=>{if(p.total)toast('تنزيل التحديث '+Math.round(p.received/p.total*100)+'%');});
+     const res=await ipcRenderer.invoke('update:install',{url:r.manifest.downloads[arch],arch});
+     if(res.error)toast(res.error);}
+    break;}}
+ }catch(e){}
+}
+(async()=>{if(await checkServerVersionOnOpen())return;
+ await rememberLoad();
+ const decision=startupAuthDecision(
+  savedRemember?{...savedRemember,token:token||savedRemember.token}:null);
+ if(server&&decision!=='manual'){showLoading('جارٍ تسجيل الدخول…');
+  try{
+   if(decision==='password')await autoLoginWithSaved();
+   let j;
+   try{j=await api('sync',{sinceSignal});}
+   catch(e){
+    if(isSessionExpiredError(e)&&await autoLoginWithSaved())
+     j=await api('sync',{sinceSignal});
+    else throw e;}
+   state=j;me=j.me;
+   lastSyncMsg=syncWatermark(state.chats,0);cacheAvatars(state);
+   (j.signals||[]).forEach(sg=>{seenSignalIds.add(sg.id);if(sg.t>sinceSignal)sinceSignal=sg.t;});
+   firstSyncDone=true;enterApp();return;
+  }catch(e){
+   if(!isSessionExpiredError(e)&&token)
+    setTimeout(()=>location.reload(),8000);
+   toast(isSessionExpiredError(e)
+    ?'انتهت الجلسة، اضغط «دخول» وستدخل مباشرة'
+    :'تعذر الاتصال مؤقتاً، جلستك محفوظة وستُعاد المحاولة تلقائياً');
+  }finally{hideLoading();}}
+ if(!server)$('#serverBox').classList.remove('hidden');
+})();
+
+</script>
+</body></html>
