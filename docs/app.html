@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <title>SparkChat</title>
 <style>
 :root{--bg:#0b141a;--panel:#111b21;--panel2:#202c33;--panel3:#182229;--border:#222d34;
@@ -11,18 +11,18 @@ html[data-theme=light]{--bg:#efeae2;--panel:#ffffff;--panel2:#f0f2f5;--panel3:#e
 --border:#e9edef;--border2:#d1d7db;--text:#111b21;--muted:#667781;--muted2:#54656f;
 --mine:#d9fdd3;--dot:#d8cfc2;--chatbg:#efeae2;--auth2:#d9fdd3}
 *{box-sizing:border-box;font-family:Tahoma,Arial,sans-serif}
-html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--text);height:100vh;height:100dvh;height:var(--appH,100dvh);overflow:hidden;position:fixed;inset:0;width:100%}
+html,body{height:100%;overscroll-behavior:none}
+body{margin:0;background:var(--bg);color:var(--text);height:100vh;height:100dvh;overflow:hidden;position:fixed;inset:0;width:100%}
 button{cursor:pointer;border:0;border-radius:10px;padding:10px 14px;background:var(--accent);color:#fff;font-weight:bold;transition:transform .08s,filter .15s}
 button:active{transform:scale(.96)}button.ghost{background:var(--border2)}button.danger{background:#b3261e}button:disabled{opacity:.45;cursor:default}
 input,textarea,select{width:100%;padding:12px;border-radius:10px;border:1px solid var(--border2);background:var(--panel2);color:var(--text);font-size:16px}
 a{color:var(--link)}.muted{color:var(--muted);font-size:13px}.hidden{display:none!important}
-#auth{height:100%;display:flex;align-items:center;justify-content:center;padding:16px;background:linear-gradient(160deg,var(--bg),var(--auth2))}
+#auth{position:fixed;top:var(--appTop,0px);left:var(--appLeft,0px);width:var(--appW,100%);height:var(--appH,100dvh);display:flex;overflow:auto;align-items:center;justify-content:center;padding:16px;background:linear-gradient(160deg,var(--bg),var(--auth2))}
 .card{background:var(--panel);border-radius:18px;padding:26px;width:min(430px,100%);box-shadow:0 10px 40px #0008}
 .logo{font-size:44px;text-align:center}.card h1{text-align:center;margin:4px 0;color:var(--accent2)}
 .card label{display:block;margin:14px 0 6px;color:var(--muted2)}.card button{width:100%;margin-top:16px;padding:14px}
 .tabs{display:flex;gap:8px}.tabs button{flex:1;background:var(--panel2)}.tabs button.on{background:var(--accent)}
-#app{height:100%;height:var(--appH,100dvh);display:grid;grid-template-columns:360px 1fr;min-height:0}
+#app{position:fixed;top:var(--appTop,0px);left:var(--appLeft,0px);width:var(--appW,100%);height:var(--appH,100dvh);display:grid;grid-template-columns:360px 1fr;min-height:0}
 #side{background:var(--panel);border-left:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
 .topbar{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--panel2);min-height:60px;flex:none}
 .avatar{width:44px;height:44px;border-radius:50%;background:var(--accent);display:flex;align-items:center;justify-content:center;font-size:20px;overflow:hidden;flex:none;position:relative}
@@ -81,9 +81,10 @@ a{color:var(--link)}.muted{color:var(--muted);font-size:13px}.hidden{display:non
 @keyframes sparkWave{0%,100%{transform:rotate(0)}50%{transform:rotate(-28deg)}}
 #composer{display:flex;gap:8px;align-items:flex-end;padding:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px));background:var(--panel2);flex:none;position:relative;z-index:5;border-top:1px solid var(--border)}
 #composer textarea{flex:1;min-width:0;resize:none;max-height:120px;border-radius:22px}
+html.kb-open #composer{padding-bottom:10px}
 .round{width:48px;height:48px;border-radius:50%;padding:0;font-size:20px;flex:none}
 #emojiBar{display:flex;gap:4px;padding:8px;background:var(--panel3);overflow:auto;flex:none;max-height:120px}#emojiBar button{background:transparent;font-size:24px;padding:5px}
-.modal{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;z-index:50;padding:14px}
+.modal{position:fixed;top:var(--appTop,0px);left:var(--appLeft,0px);width:var(--appW,100%);height:var(--appH,100dvh);background:#000a;display:flex;align-items:center;justify-content:center;z-index:50;padding:14px}
 .modal .box{background:var(--panel);border-radius:16px;padding:22px;width:min(520px,100%);max-height:92dvh;overflow:auto}
 .row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.listItem{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)}
 #toast{position:fixed;bottom:24px;inset-inline-start:50%;transform:translateX(50%);background:var(--text);color:var(--panel);padding:12px 20px;border-radius:12px;z-index:99;display:none;max-width:92vw;text-align:center}
@@ -245,7 +246,7 @@ a{color:var(--link)}.muted{color:var(--muted);font-size:13px}.hidden{display:non
 </div>
 <script>
 'use strict';
-const VERSION='1.6.0', MAX_FILE=8*1024*1024;
+const VERSION='1.6.1', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -907,16 +908,34 @@ function sparkStickerSvg(id,size){
   +f.eyes+f.mouth+`</g>`+f.extra+`</svg>`;}
 // SPARK-LOGIC-END
 // LAYOUT-LOGIC-START
-// ارتفاع التطبيق من visualViewport (يتقلص مع لوحة مفاتيح آيفون)
-// لا من 100vh وحده، حتى يبقى شريط الكتابة فوق لوحة المفاتيح دائماً.
+// تخطيط آيفون (v1.6.1): عند فتح لوحة المفاتيح يُزيح Safari منفذ العرض
+// المرئي (visualViewport.offsetTop يكبر بقدر اللوحة تقريباً) بينما يبقى
+// منفذ التخطيط كاملاً؛ فلو ثُبّت التطبيق أعلى التخطيط بارتفاع المرئي فقط
+// قفز شريط الكتابة لأعلى الشاشة وفرغت منطقة الرسائل تحته. الحل: التطبيق
+// نفسه يلاصق منفذ العرض المرئي (top/left/width/height منه) فيبقى رأس
+// المحادثة ثابتاً أعلاه والرسائل تنكمش فوق شريط كتابة ملاصق للوحة.
 function pickViewportHeight(vvHeight,innerHeight){
  const vv=Number(vvHeight)||0,ih=Number(innerHeight)||0;
  if(vv>0&&ih>0)return Math.min(vv,ih);
  return vv||ih||0;}
-function layoutHeights(viewportH,topbarH,composerH,safeBottom){
+function viewportBox(vv,innerWidth,innerHeight){
+ vv=vv||{};
+ const iw=Number(innerWidth)||0,ih=Number(innerHeight)||0;
+ const height=pickViewportHeight(vv.height,ih);
+ const width=(Number(vv.width)>0&&iw>0)?Math.min(Number(vv.width),iw)
+  :(Number(vv.width)||iw||0);
+ let top=Math.max(0,Number(vv.offsetTop)||0);
+ let left=Math.max(0,Number(vv.offsetLeft)||0);
+ if(ih>0&&height>0)top=Math.min(top,Math.max(0,ih-height));
+ if(iw>0&&width>0)left=Math.min(left,Math.max(0,iw-width));
+ const keyboardH=(ih>0&&height>0)?Math.max(0,ih-height):0;
+ return {top,left,width,height,keyboardH,keyboardOpen:keyboardH>80,
+  bottom:top+height};}
+function layoutHeights(viewportH,topbarH,composerH,safeBottom,appTop){
  const composerTotal=(Number(composerH)||0)+(Number(safeBottom)||0);
  const msgsH=Math.max(0,viewportH-(Number(topbarH)||0)-composerTotal);
- return {msgsH,composerBottom:viewportH,composerVisible:composerTotal<=viewportH};}
+ return {msgsH,composerBottom:(Number(appTop)||0)+viewportH,
+  composerVisible:composerTotal<=viewportH};}
 // LAYOUT-LOGIC-END
 // SPEED-LOGIC-START
 // تسريع وصول الاتصال وقبوله (v1.5.3): استطلاع إشارات خفيف من كاش
@@ -1056,18 +1075,38 @@ function unreadBadgeText(n){
  n=Math.max(0,Number(n)||0);
  return n?(n>99?'99+':String(n)):'';}
 // NOTIFY-LOGIC-END
+let fitRaf=0;
 function fitViewport(){
- const h=pickViewportHeight(window.visualViewport?visualViewport.height:0,
-  window.innerHeight);
- if(h)document.documentElement.style.setProperty('--appH',h+'px');
- const mt=$('#msgText');
- if(mt&&document.activeElement===mt){
-  const m=$('#msgs');if(m)m.scrollTop=m.scrollHeight;}}
+ if(fitRaf)return;
+ fitRaf=requestAnimationFrame(()=>{fitRaf=0;
+  const box=viewportBox(window.visualViewport,window.innerWidth,
+   window.innerHeight);
+  const root=document.documentElement.style;
+  if(box.height)root.setProperty('--appH',box.height+'px');
+  root.setProperty('--appTop',box.top+'px');
+  root.setProperty('--appLeft',box.left+'px');
+  if(box.width)root.setProperty('--appW',box.width+'px');
+  document.documentElement.classList.toggle('kb-open',box.keyboardOpen);
+  const mt=$('#msgText');
+  if(mt&&document.activeElement===mt){
+   const m=$('#msgs');if(m)m.scrollTop=m.scrollHeight;}});}
 if(window.visualViewport){
  visualViewport.addEventListener('resize',fitViewport);
  visualViewport.addEventListener('scroll',fitViewport);}
 window.addEventListener('resize',fitViewport);
-window.addEventListener('orientationchange',()=>setTimeout(fitViewport,60));
+window.addEventListener('orientationchange',()=>{
+ [60,250,500].forEach(t=>setTimeout(fitViewport,t));});
+// منع قفز/تمرير الصفحة عند التركيز: التطبيق يلاصق منفذ العرض المرئي
+// بنفسه، فأي تمرير تخطيط من Safari يُلغى فوراً، وتُعاد المحاذاة أثناء
+// حركة لوحة المفاتيح (فتحاً وإغلاقاً) حتى تستقر.
+window.addEventListener('scroll',()=>{
+ if(window.scrollX||window.scrollY)window.scrollTo(0,0);fitViewport();},
+ {passive:true});
+document.addEventListener('focusin',e=>{
+ if(e.target&&(e.target.id==='msgText'||/INPUT|TEXTAREA/.test(e.target.tagName||'')))
+  [0,60,180,350,600].forEach(t=>setTimeout(fitViewport,t));});
+document.addEventListener('focusout',()=>{
+ [0,60,180,350].forEach(t=>setTimeout(fitViewport,t));});
 fitViewport();
 if(window.matchMedia)matchMedia('(prefers-color-scheme: dark)')
  .addEventListener?.('change',applyTheme);
