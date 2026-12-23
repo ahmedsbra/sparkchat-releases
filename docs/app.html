@@ -394,7 +394,7 @@ html[data-chat-style="birds"] #chatView .topbar .iconbtn{color:#14532d}
 </div>
 <script>
 'use strict';
-const VERSION='1.8.2', MAX_FILE=8*1024*1024;
+const VERSION='1.8.3', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -1162,6 +1162,19 @@ function callSmSignalDecision(m,sig,waitingId){
  if(sig.id){m.seenSignals.push(sig.id);
   if(m.seenSignals.length>300)m.seenSignals.shift();}
  return 'handle';}
+// إنهاء المكالمة عند الطرفين (v1.8.3): إعادة محاولة بتراجع حتى
+// تأكيد الخادم، وحارس فقدان الطرف الآخر فلا عداد يعمل وحده أبداً.
+function callEndRetryDelayMs(attempt){
+ const waits=[0,1000,2000,4000,8000,15000,30000];
+ return waits[Math.min(Math.max(attempt||0,0),waits.length-1)];}
+function remoteCallEndedDecision(status){
+ return status==='ended'||status==='rejected'?'end':'keep';}
+function peerLostDecision(o){
+ o=o||{};
+ if(o.connectionState==='failed'||o.iceState==='failed')return 'end';
+ const disc=o.connectionState==='disconnected'||o.iceState==='disconnected';
+ if(disc&&o.answered&&(o.disconnectedMs||0)>=10000)return 'end';
+ return 'keep';}
 // CALLSM-LOGIC-END
 // VOICEFX-LOGIC-START
 // مؤثرات صوت مرحة أثناء مكالمة الفيديو/الصوت مثل ماسنجر (v1.7.1):
@@ -1852,7 +1865,10 @@ function enterApp(){hideSplash();$('#auth').classList.add('hidden');$('#app').cl
   const wakeNow=()=>{lastActivityAt=Date.now();
    if(token){startSignalPoll();sync();}};
   document.addEventListener('visibilitychange',()=>{
-   if(document.visibilityState!=='hidden')wakeNow();});
+   if(document.visibilityState!=='hidden'){
+    wakeNow();
+    // العودة من الخلفية لا تكتم الميكروفون: اختيار المستخدم كما هو
+    try{enforceMicChoice();flushPendingEnds();}catch(e){}}});
   window.addEventListener('focus',wakeNow);
   window.addEventListener('pageshow',wakeNow);
   window.addEventListener('online',wakeNow);}}
@@ -1900,7 +1916,7 @@ function startSignalPoll(){
    try{
     const j=await apiOnce('signalPoll',{sinceInbox});
     signalPollErrors=0;
-    handleInboxEntries(j.entries||[]);
+    handleInboxEntries(j.entries||[]);flushPendingEnds();
     if(j.version)maybeReloadForVersion(j.version);
    }catch(e){
     // فشل عابر: تراجع أسي، والمزامنة الكاملة تبقى شبكة أمان
@@ -4178,6 +4194,17 @@ function callSmEv(ev){const r=callSmTransition(callSm,ev);callSmSave();return r;
 function clearCallWakeSafe(){try{clearCallWake();}catch(e){}}
 const peers=new Map(),peerIceQueue={};
 let remoteStream=null,remoteLevelRaf=null,remoteWatchTimer=null,remoteAnalyser=null;
+let remoteStatsTimer=null,remotePrevStats=null,remoteLevelShown=0;
+let remoteAudioFlowAt=0,remoteDisconnectedSince=0;
+let userMicMuted=false; // كتم الميكروفون اختيار المستخدم وحده (v1.8.3)
+function enforceMicChoice(){
+ const st=micStateFor(userMicMuted);
+ if(localStream)localStream.getAudioTracks()
+  .forEach(t=>{t.enabled=st.enabled;});
+ if(typeof voiceFxTrack!=='undefined'&&voiceFxTrack)
+  voiceFxTrack.enabled=st.enabled;
+ const b=$('#muteBtn');if(b)b.textContent=st.icon;
+ return st;}
 const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},
  {urls:'stun:stun1.l.google.com:19302'}],
  iceCandidatePoolSize:4,bundlePolicy:'max-bundle',
@@ -4211,18 +4238,33 @@ function newPc(){pc=new RTCPeerConnection(ICE);
   // اجمع المسارات في تدفق واحد (قد تصل الصوت والصورة منفصلين) وشغّله
   // فوراً بصوت كامل؛ إن حجب المتصفح التشغيل التلقائي يظهر زر التشغيل.
   if(!remoteStream)remoteStream=new MediaStream();
-  if(!remoteStream.getTracks().includes(e.track))remoteStream.addTrack(e.track);
+  const incoming=[e.track];
+  (e.streams||[]).forEach(st=>st.getTracks().forEach(t=>incoming.push(t)));
+  incoming.forEach(t=>{
+   if(!remoteStream.getTracks().includes(t))remoteStream.addTrack(t);});
+  // كتم المسار الوارد مؤقتاً (سكون الطرف الآخر) ليس عطلاً ولا تحذير
   e.track.onunmute=()=>{playRemoteSound(false);checkRemoteAudio();};
-  e.track.onmute=()=>checkRemoteAudio();
+  e.track.onmute=()=>{};
   e.track.onended=()=>checkRemoteAudio();
   const v=$('#remoteVideo');
   if(v.srcObject!==remoteStream)v.srcObject=remoteStream;
   playRemoteSound(false);startRemoteLevel();checkRemoteAudio();};
  pc.onicecandidate=e=>{if(!e.candidate)return;if(currentCall)queueIce(currentCall,null,e.candidate);else localIceBuffer.push(e.candidate);};
  pc.onconnectionstatechange=()=>{
-  if(pc.connectionState==='connected'&&callAnsweredAt)startCallElapsed();
-  else if(['failed','disconnected'].includes(pc.connectionState))
-   setCallState('تعذر إتمام الاتصال — قد تكون الشبكة مقيدة (لا خادم TURN). جرّب شبكة أخرى.',false);};
+  if(pc.connectionState==='connected'){
+   remoteDisconnectedSince=0;enforceMicChoice();checkRemoteAudio();
+   if(callAnsweredAt)startCallElapsed();}
+  else if(pc.connectionState==='disconnected'){
+   if(!remoteDisconnectedSince)remoteDisconnectedSince=Date.now();
+   checkRemoteAudio();}
+  else if(pc.connectionState==='failed'){
+   checkRemoteAudio();
+   setCallState('تعذر إتمام الاتصال — قد تكون الشبكة مقيدة (لا خادم TURN). جرّب شبكة أخرى.',false);}};
+ pc.oniceconnectionstatechange=()=>{
+  if(pc.iceConnectionState==='disconnected'){
+   if(!remoteDisconnectedSince)remoteDisconnectedSince=Date.now();}
+  else if(['connected','completed'].includes(pc.iceConnectionState))
+   remoteDisconnectedSince=0;};
  return pc;}
 // MEDIA-LOGIC-START
 function detectPlatform(ua,touchPoints){
@@ -4288,20 +4330,48 @@ function permStepsAr(platform){
   windows:'فعّل الكاميرا والميكروفون من: الإعدادات ← الخصوصية ← الميكروفون/الكاميرا ← السماح لتطبيقات سطح المكتب، ثم اضغط «إعادة الفحص».',
   mac:'فعّل الكاميرا والميكروفون من: إعدادات النظام ← الخصوصية والأمان ← الكاميرا/الميكروفون، ثم اضغط «إعادة الفحص».'};
  return steps[platform]||steps.windows;}
-// حالة صوت الطرف الآخر: ok يصل، waiting لم يحن الحكم، missing لا مسار
-// صوتي بعد مهلة، muted المسار موجود لكنه مكتوم/منتهٍ من جهة الطرف الآخر.
+// حالة صوت الطرف الآخر (v1.8.3): لا تحذير كاذب أبداً. سكون الطرف
+// الآخر أو كتمه باختياره أو انخفاض مستواه ليست أعطالاً ولا تُحذَّر.
+// التحذير بدليل حقيقي فقط: لا مسار صوتي وارد أصلاً بعد مهلة كافية،
+// أو انقطاع اتصال فعلي مؤكد. وصول أي صوت (حزم/طاقة/مستوى من
+// إحصاءات الاتصال) يلغي التحذير فوراً ويتقدّم على كل شيء.
 function remoteAudioStatus(o){
  o=o||{};
  if(!o.answered)return 'waiting';
- if(o.hasAudioTrack&&!o.trackMuted&&!o.trackEnded)return 'ok';
- if(o.hasAudioTrack&&(o.trackMuted||o.trackEnded))return 'muted';
- return (o.elapsedMs||0)>=(o.graceMs||6000)?'missing':'waiting';}
+ if(o.audioFlowing)return 'ok';
+ if(o.hasAudioTrack&&!o.trackEnded)return 'ok';
+ const grace=o.graceMs||12000;
+ if((o.elapsedMs||0)<grace)return 'waiting';
+ if(o.connectionFailed)return 'disconnected';
+ return 'missing';}
 function remoteAudioWarnAr(status){
  if(status==='missing')
-  return '⚠️ لا يصل صوت من الطرف الآخر. قد يكون ميكروفونه مكتوماً أو إذنه مرفوضاً عنده، أو الشبكة تحجب الصوت. اطلب منه فحص «تجهيز المكالمات».';
- if(status==='muted')
-  return '⚠️ صوت الطرف الآخر مكتوم من جهته حالياً.';
+  return '⚠️ لا يصل أي مسار صوتي من الطرف الآخر حتى الآن. قد يكون إذن الميكروفون مرفوضاً عنده أو شبكته تحجب الصوت. اطلب منه فحص «تجهيز المكالمات».';
+ if(status==='disconnected')
+  return '⚠️ انقطع اتصال المكالمة فعلياً. تحقق من شبكتك، فإن استمر فأنهِ المكالمة وأعد الاتصال.';
  return '';}
+// مستوى الصوت الوارد الحقيقي من إحصاءات WebRTC (inbound-rtp):
+// audioLevel إن توفر، وإلا جذر متوسط طاقة العينات الواردة. يعمل على
+// آيفون حيث محلل AudioContext على مجرى WebRTC الوارد يعطي صفراً
+// دائماً (سبب المقياس الفارغ والتحذير الكاذب في لقطة أحمد).
+function remoteLevelFromStats(prev,cur){
+ prev=prev||{};cur=cur||{};
+ const dPackets=(cur.packetsReceived||0)-(prev.packetsReceived||0);
+ const dBytes=(cur.bytesReceived||0)-(prev.bytesReceived||0);
+ let level=0;
+ if(typeof cur.audioLevel==='number'&&cur.audioLevel>0)
+  level=cur.audioLevel;
+ else{
+  const dEnergy=(cur.totalAudioEnergy||0)-(prev.totalAudioEnergy||0);
+  const dDur=(cur.totalSamplesDuration||0)-(prev.totalSamplesDuration||0);
+  if(dEnergy>0&&dDur>0)level=Math.sqrt(dEnergy/dDur);}
+ level=Math.max(0,Math.min(1,level));
+ return {level,flowing:dPackets>0||dBytes>0||level>0.002};}
+// الميكروفون لا يُكتم إلا بإرادة المستخدم فقط (v1.8.3): حالة الكتم
+// اختيار المستخدم وحده، وكل مسار آخر (بدء/رد/كاميرا/مؤثرات/إعادة
+// اتصال/خلفية) يعيد تطبيق اختياره كما هو دون تغييره.
+function micStateFor(userMuted){
+ return {enabled:!userMuted,icon:userMuted?'🔇':'🎤'};}
 // MEDIA-LOGIC-END
 // ---- سماع صوت الطرف الآخر ----
 // أسباب الصمت الشائعة: تشغيل تلقائي محجوب، عنصر مكتوم/صوت منخفض،
@@ -4326,42 +4396,102 @@ window.playRemoteSound=async(fromTap)=>{
   return false;}};
 function startRemoteLevel(){
  const wrap=$('#remoteLevelWrap');if(wrap)wrap.classList.remove('hidden');
- cancelAnimationFrame(remoteLevelRaf);
- try{
-  if(!remoteStream||!remoteStream.getAudioTracks().length)return;
-  unlockAudio();
-  if(!audioCtx)return;
-  const src=audioCtx.createMediaStreamSource(remoteStream);
-  remoteAnalyser=audioCtx.createAnalyser();remoteAnalyser.fftSize=256;
-  src.connect(remoteAnalyser);
-  const data=new Uint8Array(remoteAnalyser.frequencyBinCount);
-  const tick=()=>{const bar=$('#remoteLevelBar');
-   if(!bar||!remoteStream||!currentCall&&!ringingCall)return;
+ if(remoteStatsTimer)return; // مقياس واحد مهما تكرر الاستدعاء
+ const draw=level=>{
+  remoteLevelShown=Math.max(level,remoteLevelShown*0.65);
+  const bar=$('#remoteLevelBar');
+  if(bar)bar.style.width=Math.min(100,remoteLevelShown*260)+'%';};
+ const pollStats=async()=>{
+  if(!pc||!pc.getStats)return false;
+  try{
+   const report=await pc.getStats();
+   let inbound=null;
+   report.forEach(r=>{
+    if(r.type==='inbound-rtp'&&(r.kind==='audio'||r.mediaType==='audio'))
+     inbound=r;});
+   if(!inbound)return false;
+   const cur={audioLevel:inbound.audioLevel,
+    totalAudioEnergy:inbound.totalAudioEnergy,
+    totalSamplesDuration:inbound.totalSamplesDuration,
+    packetsReceived:inbound.packetsReceived,
+    bytesReceived:inbound.bytesReceived};
+   const res=remoteLevelFromStats(remotePrevStats,cur);
+   remotePrevStats=cur;
+   if(res.flowing){
+    const first=!remoteAudioFlowAt;
+    remoteAudioFlowAt=Date.now();
+    if(first||res.level>0.002)checkRemoteAudio();}
+   draw(res.level);
+   return true;
+  }catch(e){return false;}};
+ remoteStatsTimer=setInterval(async()=>{
+  if(!currentCall&&!ringingCall)return;
+  if(await pollStats())return;
+  // بديل فقط إن غابت إحصاءات الصوت الوارد: محلل AudioContext
+  if(remoteAnalyser){
+   const data=new Uint8Array(remoteAnalyser.frequencyBinCount);
    remoteAnalyser.getByteTimeDomainData(data);
    let peak=0;data.forEach(v=>peak=Math.max(peak,Math.abs(v-128)));
-   bar.style.width=Math.min(100,peak*1.8)+'%';
-   remoteLevelRaf=requestAnimationFrame(tick);};
-  tick();}catch(e){}}
+   draw(Math.min(1,peak/128));}
+ },250);
+ pollStats();
+ try{
+  if(remoteStream&&remoteStream.getAudioTracks().length){
+   unlockAudio();
+   if(audioCtx&&!remoteAnalyser){
+    const src=audioCtx.createMediaStreamSource(remoteStream);
+    remoteAnalyser=audioCtx.createAnalyser();remoteAnalyser.fftSize=256;
+    src.connect(remoteAnalyser);}}
+ }catch(e){}}
 function checkRemoteAudio(){
  if(groupCallId)return 'ok';
- const tracks=remoteStream?remoteStream.getAudioTracks():[];
- const t=tracks[0];
+ // مستقبِلات الاتصال هي المرجع الحقيقي للمسار الوارد، لا نسختنا
+ // المحلية التي قد تفوت مساراً وصل فعلاً فيُحذَّر كذباً.
+ let t=null;
+ try{
+  if(pc&&pc.getReceivers){
+   const recv=pc.getReceivers().find(r=>r.track&&r.track.kind==='audio');
+   if(recv)t=recv.track;
+   if(t&&remoteStream&&!remoteStream.getTracks().includes(t)){
+    remoteStream.addTrack(t);
+    const v=$('#remoteVideo');
+    if(v&&v.srcObject!==remoteStream){v.srcObject=remoteStream;
+     playRemoteSound(false);}}}}
+ catch(e){}
+ if(!t&&remoteStream)t=remoteStream.getAudioTracks()[0]||null;
+ const conn=pc?pc.connectionState:'';
+ const failed=conn==='failed'||(conn==='disconnected'&&
+  remoteDisconnectedSince&&Date.now()-remoteDisconnectedSince>=8000);
  const status=remoteAudioStatus({
   answered:!!callAnsweredAt,hasAudioTrack:!!t,
-  trackMuted:!!(t&&t.muted),trackEnded:!!(t&&t.readyState==='ended'),
-  elapsedMs:callAnsweredAt?Date.now()-callAnsweredAt:0,graceMs:6000});
+  trackEnded:!!(t&&t.readyState==='ended'),
+  audioFlowing:!!remoteAudioFlowAt,connectionFailed:failed,
+  elapsedMs:callAnsweredAt?Date.now()-callAnsweredAt:0,graceMs:12000});
  const warn=$('#callWarn');if(!warn)return status;
  const text=remoteAudioWarnAr(status);
  warn.textContent=text;warn.classList.toggle('hidden',!text);
  return status;}
 function startRemoteWatch(){
  clearInterval(remoteWatchTimer);
- remoteWatchTimer=setInterval(()=>{checkRemoteAudio();
+ remoteWatchTimer=setInterval(()=>{
+  // حارس: انقطع الطرف الآخر فعلاً -> تنتهي الشاشة والعداد هنا
+  if(pc&&currentCall&&peerLostDecision({
+     answered:!!callAnsweredAt,connectionState:pc.connectionState,
+     iceState:pc.iceConnectionState,
+     disconnectedMs:remoteDisconnectedSince
+      ?Date.now()-remoteDisconnectedSince:0})==='end'){
+   const lostId=currentCall,wasGroup=!!groupCallId;
+   toast('انتهت المكالمة');queueCallEnd(lostId,wasGroup);
+   cleanupCall();sync();return;}
+  checkRemoteAudio();
   // إعادة محاولة تشغيل هادئة إن كان العنصر متوقفاً والمسار موجوداً
   const v=$('#remoteVideo');
   if(v&&remoteStream&&v.paused&&callAnsweredAt)playRemoteSound(false);},1500);}
 function stopRemoteAudio(){
  clearInterval(remoteWatchTimer);remoteWatchTimer=null;
+ clearInterval(remoteStatsTimer);remoteStatsTimer=null;
+ remotePrevStats=null;remoteLevelShown=0;remoteAudioFlowAt=0;
+ remoteDisconnectedSince=0;
  cancelAnimationFrame(remoteLevelRaf);remoteLevelRaf=null;
  remoteAnalyser=null;remoteStream=null;
  const wrap=$('#remoteLevelWrap');if(wrap)wrap.classList.add('hidden');
@@ -4439,6 +4569,7 @@ async function getMedia(video,primed){
   $('#localVideo').style.display=r.video?'block':'none';
  }else{$('#localVideo').srcObject=null;$('#localVideo').style.display='none';}
  attachLocalStream(localStream,video,r.audio,r.video);
+ enforceMicChoice();
  if(!r.audio&&!r.video)
   toast(video
    ?'لا ميكروفون ولا كاميرا متاحة: '+mediaErrorAr(r.error)+' ستتابع المكالمة استقبالاً فقط، تسمع الطرف الآخر وتراه دون أن يسمعك أو يراك.'
@@ -4552,6 +4683,7 @@ function showCall(name,video,user){unlockAudio();androidCallAudio(true);
   ?`<img src="${user.avatar}">`:(video?'📹':'📞');
  $('#camBtn').style.display=video?'':'none';$('#switchCamBtn').style.display=video?'':'none';
  setCallState(video?'جارٍ تجهيز الكاميرا والميكروفون…':'جارٍ تجهيز الميكروفون…');
+ enforceMicChoice();startRemoteWatch();
  applyPipCorner();}
 async function glareAccept(j,other,myVideo,mediaP){
  // اتصل الطرفان في اللحظة نفسها: المكالمة الأسبق (من الطرف الآخر)
@@ -4645,6 +4777,42 @@ async function acceptCall(call,primed){
  }catch(e){toast('تعذر قبول المكالمة، أعد المحاولة بعد لحظات');
   api('callRespond',{callId:call.id,accept:false}).catch(()=>{});cleanupCall();}
 }
+// قائمة إنهاء محفوظة: إن أُغلقت الصفحة أو تعثرت الشبكة بعد ضغط
+// الإنهاء، تُعاد المحاولة حتى يؤكد الخادم، فتنتهي عند الطرف الآخر
+// فوراً مهما كان جهازه أو حالته.
+let pendingEndTimer=null,pendingEndFlushing=false;
+function loadPendingEnds(){
+ try{return JSON.parse(localStorage.getItem('sparkPendingEnds')||'[]');}
+ catch(e){return[];}}
+function savePendingEnds(list){
+ try{localStorage.setItem('sparkPendingEnds',JSON.stringify(list));}catch(e){}}
+function queueCallEnd(callId,group){
+ if(!callId)return;
+ const list=loadPendingEnds();
+ if(!list.some(x=>x.callId===callId)){
+  list.push({callId,group:!!group,at:Date.now(),attempts:0});
+  savePendingEnds(list);}
+ flushPendingEnds();}
+async function flushPendingEnds(){
+ if(pendingEndFlushing||!token)return;
+ const list=loadPendingEnds();if(!list.length)return;
+ pendingEndFlushing=true;
+ let remaining=[];
+ for(const item of list){
+  try{
+   const j=await api(item.group?'callLeave':'callEnd',
+    {callId:item.callId});
+   if(!j||j.ok===false)throw new Error('end not confirmed');
+   // تأكيد وصول: حُذف من القائمة
+  }catch(e){
+   item.attempts=(item.attempts||0)+1;remaining.push(item);}}
+ savePendingEnds(remaining);
+ pendingEndFlushing=false;
+ clearTimeout(pendingEndTimer);
+ if(remaining.length){
+  const delay=callEndRetryDelayMs(
+   Math.max(...remaining.map(x=>x.attempts||0)));
+  pendingEndTimer=setTimeout(flushPendingEnds,Math.max(delay,1000));}}
 function cleanupCall(){clearTimeout(callTimer);clearInterval(callElapsedTimer);
  if(currentCall||ringingCall||callSm.state!=='idle')
   callSmEv({type:'end',callId:currentCall||ringingCall||callSm.callId});
@@ -4652,15 +4820,16 @@ function cleanupCall(){clearTimeout(callTimer);clearInterval(callElapsedTimer);
  stopVoiceFxGraph();voiceFxId='normal';
  iceBatches.forEach(b=>clearTimeout(b.timer));iceBatches.clear();
  stopRingtone();stopRemoteAudio();currentCall=null;callAnsweredAt=0;
+ userMicMuted=false;enforceMicChoice();
  pendingOutgoingTo=null;currentCallPeerId=null;clearTimeout(glareFallbackTimer);
  groupCallId=null;groupParticipants=[];waitingCallId=null;
  peers.forEach(peer=>{try{peer.pc.close();}catch(e){}});peers.clear();
  $('#peerGrid').innerHTML='';$('#peerGrid').classList.add('hidden');
  if(pc){pc.close();pc=null;}if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}
  $('#remoteVideo').srcObject=null;$('#localVideo').srcObject=null;$('#callUi').classList.add('hidden');}
-async function endCall(notify){const id=currentCall,wasGroup=!!groupCallId;cleanupCall();
- if(id&&notify){try{await api(wasGroup?'callLeave':'callLog',{callId:id});}catch(e){}
-  sync();}}
+async function endCall(notify){const id=currentCall,wasGroup=!!groupCallId;
+ if(id&&notify)queueCallEnd(id,wasGroup);
+ cleanupCall();if(id&&notify)sync();}
 // مغادرة الاتصال الفردي مع إبقاء الميكروفون/الكاميرا للانتقال لغرفة جماعية
 function detachOneToOneKeepStream(){
  clearTimeout(callTimer);
@@ -4693,7 +4862,7 @@ async function setVoiceFx(id){
  const btn=$('#voiceFxBtn');
  if(btn)btn.textContent=fx.id==='normal'?'🎭':fx.icon;
  if(fx.id==='normal'){
-  await replaceAudioTrackEverywhere(raw);
+  await replaceAudioTrackEverywhere(raw);enforceMicChoice();
   toast('الصوت الطبيعي 🎤');return;}
  try{
   audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();
@@ -4730,7 +4899,7 @@ async function setVoiceFx(id){
    nodes.push(delay,fb,wet);}
   voiceFxNodes=nodes;
   voiceFxTrack=dest.stream.getAudioTracks()[0];
-  voiceFxTrack.enabled=raw.enabled;
+  voiceFxTrack.enabled=micStateFor(userMicMuted).enabled;
   await replaceAudioTrackEverywhere(voiceFxTrack);
   toast('مؤثر الصوت: '+fx.icon+' '+fx.name);
  }catch(e){
@@ -4783,9 +4952,8 @@ function applyPipCorner(corner){
  addEventListener('resize',()=>applyPipCorner());
 })();
 $('#endCallBtn').onclick=()=>endCall(true);
-$('#muteBtn').onclick=()=>{if(!localStream)return;const t=localStream.getAudioTracks()[0];
- t.enabled=!t.enabled;if(voiceFxTrack)voiceFxTrack.enabled=t.enabled;
- $('#muteBtn').textContent=t.enabled?'🎤':'🔇';};
+// زر الكتم وحده يغيّر حالة الميكروفون، ويعمل حتى قبل وصول الوسائط
+$('#muteBtn').onclick=()=>{userMicMuted=!userMicMuted;enforceMicChoice();};
 $('#camBtn').onclick=()=>{if(!localStream)return;const t=localStream.getVideoTracks()[0];if(!t)return;
  t.enabled=!t.enabled;$('#camBtn').textContent=t.enabled?'📹':'🚫';};
 $('#switchCamBtn').onclick=async()=>{facing=facing==='user'?'environment':'user';
@@ -4807,6 +4975,7 @@ $('#switchCamBtn').onclick=async()=>{facing=facing==='user'?'environment':'user'
   if(localStream){localStream.getVideoTracks().forEach(t=>{t.stop();localStream.removeTrack(t);});
    localStream.addTrack(track);}else localStream=s;
   $('#localVideo').srcObject=localStream;$('#localVideo').style.display='block';
+  enforceMicChoice();
  }catch(e){toast('تعذر تبديل الكاميرا: '+mediaErrorAr(e,'كاميرا')+' المكالمة مستمرة كما هي.')}};
 $('#speakerBtn').onclick=async()=>{unlockAudio();
  speakerOn=!speakerOn;$('#speakerBtn').textContent=speakerOn?'🔊':'🔈';
@@ -5166,7 +5335,11 @@ function handleCalls(j){
   else if(s.type==='ice'){if(pc&&s.callId===currentCall&&pc.remoteDescription){
      try{await pc.addIceCandidate(s.data);}catch(e){}}
    else{(iceQueue[s.callId]=iceQueue[s.callId]||[]).push(s.data);}}
-  else if(s.type==='end'&&s.callId===currentCall){toast('انتهت المكالمة');cleanupCall();sync();}
+  else if(s.type==='end'&&(s.callId===currentCall||
+     s.callId===ringingCall||s.callId===waitingCallId||
+     s.callId===callSm.callId)){
+   toast('انتهت المكالمة');hideIncomingOverlay();
+   ringingCall=null;waitingCallId=null;cleanupCall();sync();}
  });
  // تحديث مشاركي الغرفة: بلاطات، مغادرون، وحالة الرنين
  if(groupCallId){
@@ -5223,7 +5396,14 @@ function handleCalls(j){
      ||incOverlayCallId!==inc.id)
    showIncomingOverlay(inc,false);}
  const mine=(j.calls||[]).find(c=>c.id===currentCall);
- if(mine&&mine.status==='rejected'){toast('رُفضت المكالمة');cleanupCall();sync();}
+ if(mine&&remoteCallEndedDecision(mine.status)==='end'){
+  toast(mine.status==='rejected'?'رُفضت المكالمة':'انتهت المكالمة');
+  hideIncomingOverlay();cleanupCall();sync();}
+ const ringState=(j.calls||[]).find(c=>
+  c.id===ringingCall||c.id===waitingCallId);
+ if(ringState&&remoteCallEndedDecision(ringState.status)==='end'){
+  ringingCall=null;waitingCallId=null;stopRingtone();clearCallWake();
+  hideIncomingOverlay();}
 }
 window.answerIncoming=async accept=>{unlockAudio();const inc=window._incoming;
  if(!inc||window._answering===inc.id)return;window._answering=inc.id;
