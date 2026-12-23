@@ -394,7 +394,7 @@ html[data-chat-style="birds"] #chatView .topbar .iconbtn{color:#14532d}
 </div>
 <script>
 'use strict';
-const VERSION='1.8.3', MAX_FILE=8*1024*1024;
+const VERSION='1.8.4', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -620,6 +620,80 @@ async function withBusyRetry(action,attempt,onRetry,sleepFn){
    if(onRetry)onRetry(i+1);
    await sleep(waits[i]);}}}
 // RETRY-LOGIC-END
+
+// UPLOAD-LOGIC-START
+// رفع مجزأ لا ينقطع (v1.8.4): انقطاع جزء أو خادم مشغول أو شبكة
+// متقطعة لا يوقف الرفع ولا يعلّقه. كل جزء يُعاد وحده بتراجع
+// متزايد، وإن تعثر جزء تُرسل بقية الأجزاء ثم جولة جديدة تستأنف
+// من الخادم بالأجزاء الناقصة فقط (uploadKey ثابت)، والتقدم حقيقي
+// بعدد الأجزاء المؤكدة من الخادم. الإنهاء يخبر بالناقص/التالف
+// فيُعاد وحده. لا يفشل الرفع إلا بعد جولات كاملة متعثرة، وحينها
+// الخطأ يحمل resumable فيستأنف زر إعادة المحاولة لا يبدأ من الصفر.
+const UPLOAD_CHUNK_BYTES=192*1024;
+const UPLOAD_MAX_ROUNDS=10;
+function uploadRetryDelayMs(attempt){
+ const a=Math.max(0,Math.min(6,Number(attempt)||0));
+ return Math.min(30000,800*Math.pow(2,a));}
+function isUploadRetryableError(e){
+ if(!e)return false;
+ if(e.missing&&e.missing.length)return true;
+ return isBusyError(e)||/جزء تالف|نقص جزء|أعد إرسال|رفع غير موجود/.test(e.message||'');}
+function splitUploadChunks(buf,chunkBytes){
+ const CH=chunkBytes||UPLOAD_CHUNK_BYTES,chunks=[];
+ for(let i=0;i<buf.length;i+=CH){let str='';
+  const part=buf.subarray(i,i+CH);
+  for(let j=0;j<part.length;j+=8192)
+   str+=String.fromCharCode(...part.subarray(j,j+8192));
+  chunks.push(btoa(str));}
+ if(!chunks.length)chunks.push('');
+ return chunks;}
+async function uploadChunksResumable(o){
+ const chunks=o.chunks,total=chunks.length;
+ const sleep=o.sleepFn||(ms=>new Promise(r=>setTimeout(r,ms)));
+ const confirmed=new Set();
+ const report=()=>{if(o.onProgress)o.onProgress(confirmed.size,total);};
+ let lastErr=null,uploadId='';
+ const sendOne=async i=>{
+  for(let attempt=0;;attempt++){
+   try{const r=await o.apiFn('fileChunk',{uploadId,index:i,
+     data:chunks[i],checksum:o.checksumFn(chunks[i])});
+    confirmed.add(i);report();return true;}
+   catch(e){lastErr=e;
+    if(attempt>=5||!isUploadRetryableError(e))return false;
+    if(o.onRetry)o.onRetry(i,attempt+1);
+    await sleep(uploadRetryDelayMs(attempt));}}};
+ for(let round=0;round<UPLOAD_MAX_ROUNDS;round++){
+  try{
+   const init=await o.apiFn(o.initAction,o.initData);
+   uploadId=init.uploadId;
+   (init.received||[]).forEach(i=>{
+    if(i>=0&&i<total)confirmed.add(i);});
+   report();
+   // الأجزاء الناقصة فقط، وتُكمل البقية إن تعثر جزء منها
+   for(let i=0;i<total;i++)
+    if(!confirmed.has(i))await sendOne(i);
+   if(confirmed.size<total){
+    if(o.onRetry)o.onRetry(-1,round+1);
+    await sleep(uploadRetryDelayMs(round));continue;}
+   try{return await o.apiFn('fileFinish',{uploadId});}
+   catch(e){
+    lastErr=e;
+    const missing=(e.missing||[]).filter(i=>i>=0&&i<total);
+    if(!missing.length&&!isUploadRetryableError(e))throw e;
+    // الخادم أخبر بالناقص/التالف: يُعاد وحده في الجولة التالية
+    missing.forEach(i=>confirmed.delete(i));
+    if(!missing.length)confirmed.clear();
+    report();
+    await sleep(uploadRetryDelayMs(round));}
+  }catch(e){
+   lastErr=e;
+   if(!isUploadRetryableError(e))throw e;
+   if(o.onRetry)o.onRetry(-1,round+1);
+   await sleep(uploadRetryDelayMs(round));}}
+ const err=new Error('تعذر إكمال الرفع الآن بسبب الشبكة أو انشغال الخادم؛ '
+  +'ما وصل محفوظ، اضغط إعادة المحاولة وسيستأنف من حيث توقف');
+ err.resumable=true;err.cause=lastErr;throw err;}
+// UPLOAD-LOGIC-END
 // RING-LOGIC-START
 const SPARK_RINGTONE_URL='https://raw.githubusercontent.com/ahmedsbra/sparkchat-releases/main/assets/spark_ton.mp3';
 const RINGTONES=[
@@ -1519,15 +1593,20 @@ function messageNotifyDecision(o){
  const none={sound:false,system:false,vibrate:false,badge:true};
  if(o.isOwn||o.chatMuted||!prefs.enabled||prefs.dnd)return none;
  if(o.isActiveChat&&o.visible&&o.focused)return none;
+ // v1.8.4: التطبيق مفتوح ونشط في المقدمة = تنبيه داخلي فقط
+ // (صوت البرنامج وشارة وتنبيه داخل الشاشة)، لا إشعار نظام ولا
+ // صوت جوال يسبق التطبيق. الخلفية/غير النشط وحده يُشعر نظاماً.
+ const fg=!!(o.visible&&o.focused);
  return {sound:pickNotifSound(prefs.sound).id!=='none'&&prefs.volume>0,
-  system:prefs.system&&(!o.visible||!o.focused||!o.isActiveChat),
-  vibrate:prefs.vibrate,badge:true};}
+  system:prefs.system&&!fg,internal:fg&&!o.isActiveChat,
+  vibrate:prefs.vibrate&&!fg,badge:true};}
 function storyNotifyDecision(o){
  o=o||{};const prefs=normalizeNotifPrefs(o.prefs);
  if(o.isOwn||!prefs.enabled||prefs.dnd||!prefs.story)
-  return {sound:false,system:false,vibrate:false};
+  return {sound:false,system:false,vibrate:false,internal:false};
+ const fg=!!(o.visible&&o.focused);
  return {sound:pickNotifSound(prefs.sound).id!=='none'&&prefs.volume>0,
-  system:prefs.system,vibrate:prefs.vibrate};}
+  system:prefs.system&&!fg,internal:fg,vibrate:prefs.vibrate&&!fg};}
 // إشعار حالة مرة واحدة لكل حالة على هذا الجهاز، ولو وصلت بالمزامنة
 // وبالصندوق معاً أو أعيد فتح التطبيق.
 function freshStoryNotices(stories,notifiedIds,myId,now,maxAgeMs){
@@ -1561,10 +1640,13 @@ function storyAudienceAllowsClient(aud,viewerId){
 // تنشيط من الخمول عند مكالمة واردة: ما يفعله كل منصة بصدق.
 function incomingWakePlan(o){
  o=o||{};
- return {ring:true,vibrate:true,
-  systemNotification:!!o.hidden,
-  focusDesktop:!!o.electron,
-  androidFullScreen:!!o.android,
+ // v1.8.4: في المقدمة يرن التطبيق داخل شاشته فقط؛ إشعار النظام
+ // وملء الشاشة وسرقة التركيز للخلفية/غير النشط وحده.
+ const fg=!!(o.visible&&o.focused);
+ return {ring:true,vibrate:!fg,foreground:fg,
+  systemNotification:!fg,
+  focusDesktop:!!o.electron&&!fg,
+  androidFullScreen:!!o.android&&!fg,
   wakeLock:true,
   // آيفون ويب لا يوقظ صفحة مغلقة تماماً بلا إشعارات دفع
   closedPageWake:false};}
@@ -1671,11 +1753,20 @@ function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';se
 async function apiOnce(action,data){
  if(!server)throw new Error('الصق رابط خادم SparkChat أولاً');
  let r,text;
+ // مهلة صريحة حتى لا يعلّق طلب أبداً (v1.8.4): أجزاء الرفع
+ // وإنهاؤه مهلة أطول، والانقطاع بالمهلة خطأ قابل لإعادة المحاولة.
+ const timeoutMs=/^(fileChunk|fileFinish|fileInit|storyUploadInit)$/
+   .test(action)?90000:45000;
+ const ctl=(typeof AbortController!=='undefined')?new AbortController():null;
+ const timer=ctl?setTimeout(()=>ctl.abort(),timeoutMs):null;
  try{
-  r=await fetch(server,apiRequestInit(action,data,token));
+  const init=apiRequestInit(action,data,token);
+  if(ctl)init.signal=ctl.signal;
+  r=await fetch(server,init);
   text=await r.text();
  }catch(e){
   throw new Error('تعذر الاتصال بالخادم، تحقق من الإنترنت ثم أعد المحاولة');}
+ finally{if(timer)clearTimeout(timer);}
  let j=null;
  try{j=JSON.parse(text);}catch(e){
   throw new Error('الخادم مشغول مؤقتاً، أعد المحاولة بعد لحظات');}
@@ -1724,6 +1815,24 @@ function startBackgroundPresence(){try{
  if(window.require)window.require('electron').ipcRenderer
   .send('background:loggedIn');
 }catch(e){}}
+// حالة المقدمة الموثوقة (v1.8.4): الصفحة تبلغ أندرويد فوراً عند
+// كل انتقال ظهور/تركيز وبنبضة دورية وهي ظاهرة، فلا تتسابق خدمة
+// الخلفية مع التطبيق المفتوح: مقدمة = تنبيه داخلي فقط، خلفية =
+// إشعار نظام ورنين وفتح فوق التطبيقات.
+function appInForeground(){
+ return document.visibilityState!=='hidden'&&
+  (document.hasFocus?document.hasFocus():true);}
+function reportAppForeground(){
+ try{if(window.SparkAndroid&&window.SparkAndroid.setAppForeground)
+  window.SparkAndroid.setAppForeground(appInForeground());}catch(e){}}
+document.addEventListener('visibilitychange',reportAppForeground);
+window.addEventListener('focus',reportAppForeground);
+window.addEventListener('blur',reportAppForeground);
+window.addEventListener('pageshow',reportAppForeground);
+window.addEventListener('pagehide',()=>{
+ try{if(window.SparkAndroid&&window.SparkAndroid.setAppForeground)
+  window.SparkAndroid.setAppForeground(false);}catch(e){}});
+setInterval(()=>{if(appInForeground())reportAppForeground();},4000);
 function stopBackgroundPresence(){try{
  if(window.SparkAndroid&&window.SparkAndroid.clearBackgroundSession)
   window.SparkAndroid.clearBackgroundSession();
@@ -2002,6 +2111,9 @@ function playNotifSound(kind){
  }catch(e){return false;}}
 function beep(){playNotifSound('message');}
 function systemNotify(title,body,tag,onClick){
+ // v1.8.4: التطبيق في المقدمة يشعر داخلياً فقط؛ لا إشعار نظام
+ // يسبقه بصوت الجوال أبداً.
+ if(appInForeground())return false;
  // أندرويد: إشعار نظام أصلي بصوت واهتزاز
  try{if(window.SparkAndroid&&window.SparkAndroid.notify){
   window.SparkAndroid.notify(title,body,tag||'');return true;}}catch(e){}
@@ -2041,9 +2153,11 @@ function notifyMessageEvent(m){
   visible:document.visibilityState!=='hidden',
   focused:document.hasFocus?document.hasFocus():true});
  if(dec.sound)playNotifSound('message');
+ if(dec.internal)toast('💬 '+(m.chatName||m.fromName||'رسالة جديدة')
+  +': '+(m.preview||'رسالة جديدة'));
  if(dec.vibrate){try{navigator.vibrate&&
   navigator.vibrate([140,60,140]);}catch(e){}}
- try{if(window.require&&(dec.system||dec.sound))
+ try{if(window.require&&dec.system)
   window.require('electron').ipcRenderer.send('app:wakeMessage');}catch(e){}
  if(dec.system)systemNotify(
   'SparkChat — '+(m.chatName||m.fromName||'رسالة جديدة'),
@@ -2056,7 +2170,9 @@ function notifyStoryEvent(x){
  notifiedStoryIds=plan.notifiedIds;persistNotifiedStories();
  if(!plan.fresh.length)return;
  const dec=storyNotifyDecision({prefs:loadNotifPrefs(),
-  isOwn:!!(me&&x.owner===me.id)});
+  isOwn:!!(me&&x.owner===me.id),
+  visible:document.visibilityState!=='hidden',
+  focused:document.hasFocus?document.hasFocus():true});
  if(dec.sound)playNotifSound('story');
  if(dec.vibrate){try{navigator.vibrate&&navigator.vibrate([70]);}catch(e){}}
  if(dec.system)systemNotify('SparkChat — حالة جديدة',
@@ -2065,7 +2181,9 @@ function notifyStoryEvent(x){
  else toast('⭕ نشر '+(x.ownerName||'صديقك')+' حالة مؤقتة');}
 function notifyStoryLikeEvent(x){
  if(!x||!x.id)return;
- const dec=storyNotifyDecision({prefs:loadNotifPrefs(),isOwn:false});
+ const dec=storyNotifyDecision({prefs:loadNotifPrefs(),isOwn:false,
+  visible:document.visibilityState!=='hidden',
+  focused:document.hasFocus?document.hasFocus():true});
  if(dec.sound)playNotifSound('story');
  if(dec.vibrate){try{navigator.vibrate&&navigator.vibrate([70]);}catch(e){}}
  if(dec.system)systemNotify('SparkChat — إعجاب بحالتك ❤️',
@@ -3227,6 +3345,7 @@ window.addStoryModal=()=>{
  const def=(me&&me.storyAudienceDefault)||{mode:'all',userIds:[]};
  storyKindSel='image';storyBgSel=STORY_BGS_CLIENT[0];
  window._storyImage='';window._storyVideoFile=null;
+  window._storyUploadedKey='';window._storyUploadedFileId='';
  if(window._storyVideoUrl)URL.revokeObjectURL(window._storyVideoUrl);
  window._storyVideoUrl='';window._storyVideoDur=0;
  modal(`<h3>⭕ حالة مؤقتة</h3>
@@ -3274,26 +3393,26 @@ window.addStoryModal=()=>{
   storyPreviewRefresh();};
  $('#storyVideo').onchange=e=>pickVideo(e.target.files[0]);
  $('#storyVideoCam').onchange=e=>pickVideo(e.target.files[0]);};
-// رفع ريلز الحالة مجزأً بنفس آلية الملفات وحد 8 ميغابايت
-async function uploadStoryVideo(file){
+// رفع ريلز الحالة مجزأً بنفس آلية الملفات وحد 8 ميغابايت،
+// باستئناف كامل (v1.8.4): انقطاع جزء لا يوقف النشر ولا يعلّقه.
+async function uploadStoryVideo(file,onProgress){
  const buf=new Uint8Array(await file.arrayBuffer());
- const CH=384*1024,chunks=[];
- for(let i=0;i<buf.length;i+=CH){let str='';
-  const part=buf.subarray(i,i+CH);
-  for(let j=0;j<part.length;j+=8192)
-   str+=String.fromCharCode(...part.subarray(j,j+8192));
-  chunks.push(btoa(str));}
+ const chunks=splitUploadChunks(buf);
  const expectedB64Len=chunks.reduce((a,c)=>a+c.length,0);
- const init=await api('storyUploadInit',{name:file.name,
-  mime:file.type||'video/mp4',size:file.size,
-  totalChunks:chunks.length,expectedB64Len,
-  uploadKey:['story',file.name,file.size,file.lastModified||0].join('|')});
- for(let i=0;i<chunks.length;i++){
-  setLoadingText('جارٍ رفع مقطع الريلز… '+
-   Math.round((i+1)/chunks.length*100)+'%');
-  await api('fileChunk',{uploadId:init.uploadId,index:i,
-   data:chunks[i],checksum:fnvClient(chunks[i])});}
- const fin=await api('fileFinish',{uploadId:init.uploadId});
+ const fin=await uploadChunksResumable({
+  chunks,checksumFn:fnvClient,
+  apiFn:(a,d)=>apiOnce(a,d),
+  initAction:'storyUploadInit',
+  initData:{name:file.name,mime:file.type||'video/mp4',
+   size:file.size,totalChunks:chunks.length,expectedB64Len,
+   chunkLengths:chunks.map(c=>c.length),
+   uploadKey:['story',file.name,file.size,file.lastModified||0].join('|')},
+  onProgress:(done,total)=>{
+   setLoadingText('جارٍ رفع مقطع الريلز… '+
+    Math.round(done/total*100)+'%');
+   if(onProgress)onProgress(done,total);},
+  onRetry:()=>setLoadingText(
+   'انقطع إرسال جزء من الريلز، إعادة المحاولة تلقائياً من حيث توقف…')});
  return fin.fileId;}
 window.postStory=async()=>{
  const text=$('#storyText').value.trim(),image=window._storyImage||'';
@@ -3309,17 +3428,28 @@ window.postStory=async()=>{
  showLoading('جارٍ نشر الحالة…');
  try{
   let fileId='';
-  if(storyKindSel==='video')
-   fileId=await uploadStoryVideo(window._storyVideoFile);
+  if(storyKindSel==='video'){
+   // إن نجح الرفع وتعثر النشر وحده، إعادة الضغط تنشر بالمقطع
+   // المرفوع نفسه دون رفع جديد (v1.8.4)
+   const fk=['story',window._storyVideoFile.name,
+    window._storyVideoFile.size,
+    window._storyVideoFile.lastModified||0].join('|');
+   if(window._storyUploadedKey===fk&&window._storyUploadedFileId)
+    fileId=window._storyUploadedFileId;
+   else{fileId=await uploadStoryVideo(window._storyVideoFile);
+    window._storyUploadedKey=fk;
+    window._storyUploadedFileId=fileId;}}
   await api('storyPost',{kind:storyKindSel,text,
    image:storyKindSel==='image'?image:'',
    bg:storyKindSel==='text'?storyBgSel:'',fileId,audience});
   if(me)me.storyAudienceDefault=audience;
   window._storyImage='';window._storyVideoFile=null;
+  window._storyUploadedKey='';window._storyUploadedFileId='';
   closeModal();await sync();
   toast('نُشرت حالتك لـ'+storyAudienceLabelAr(audience)+
    '، وأُشعروا بها، وتختفي بعد 23 ساعة');}
- catch(e){toast(e.message)}finally{hideLoading();}};
+ catch(e){toast(e.resumable?e.message+' — اضغط «نشر الحالة» مجدداً للاستئناف':e.message)}
+ finally{hideLoading();}};
 window.editStoryAudience=id=>{
  const story=liveStories().find(x=>x.id===id);
  if(!story||story.owner!==me.id)return toast('انتهت هذه الحالة');
@@ -4120,42 +4250,38 @@ async function uploadFile(file,kind,chatIdOverride){
  if(['exe','bat','cmd','com','scr','msi','ps1','vbs','js','jar','apk','dll'].includes(ext))
   return toast('نوع الملف التنفيذي .'+ext+' مرفوض أمنياً');
  const buf=new Uint8Array(await file.arrayBuffer());
- const CH=384*1024;const chunks=[];
- for(let i=0;i<buf.length;i+=CH){let str='';const part=buf.subarray(i,i+CH);
-  for(let j=0;j<part.length;j+=8192)str+=String.fromCharCode(...part.subarray(j,j+8192));
-  chunks.push(btoa(str));}
+ const chunks=splitUploadChunks(buf);
  const expectedB64Len=chunks.reduce((a,c)=>a+c.length,0);
  const uploadKey=[targetChat,file.name,file.size,file.lastModified||0].join('|');
  $('#progressWrap').classList.remove('hidden');$('#progressBar').style.width='0%';
  showLoading('جارٍ إرسال الملف…');
- const sendChunk=async(uploadId,i)=>{
-  let lastErr=null;
-  for(let attempt=0;attempt<3;attempt++){
-   try{await api('fileChunk',{uploadId,index:i,data:chunks[i],
-     checksum:fnvClient(chunks[i])});return;}
-   catch(e){lastErr=e;
-    if(attempt<2){setLoadingText('انقطع إرسال جزء من الملف، إعادة المحاولة…');
-     await new Promise(r=>setTimeout(r,1500*(attempt+1)));}}}
-  throw lastErr;};
- try{const init=await api('fileInit',{chatId:targetChat,name:file.name,
-   mime:file.type||'application/octet-stream',size:file.size,kind,
-   replyTo:replyTo||'',totalChunks:chunks.length,uploadKey,expectedB64Len});
-  const received=new Set(init.received||[]);
-  if(init.resumed&&received.size)
-   setLoadingText('استئناف إرسال الملف من حيث توقف…');
-  for(let i=0;i<chunks.length;i++){
-   if(!received.has(i))await sendChunk(init.uploadId,i);
-   $('#progressBar').style.width=Math.round((i+1)/chunks.length*100)+'%';}
-  try{await api('fileFinish',{uploadId:init.uploadId});}
-  catch(e){
-   // الخادم يخبرنا بالأجزاء الناقصة فنعيد إرسالها فقط
-   const missing=e.missing||[];
-   if(!missing.length)throw e;
-   setLoadingText('إعادة إرسال الأجزاء الناقصة…');
-   for(const i of missing)await sendChunk(init.uploadId,i);
-   await api('fileFinish',{uploadId:init.uploadId});}
+ try{
+  await uploadChunksResumable({
+   chunks,checksumFn:fnvClient,
+   apiFn:(a,d)=>apiOnce(a,d),
+   initAction:'fileInit',
+   initData:{chatId:targetChat,name:file.name,
+    mime:file.type||'application/octet-stream',size:file.size,kind,
+    replyTo:replyTo||'',totalChunks:chunks.length,uploadKey,
+    expectedB64Len,chunkLengths:chunks.map(c=>c.length)},
+   onProgress:(done,total)=>{
+    $('#progressBar').style.width=
+     Math.round(done/total*100)+'%';
+    setLoadingText('جارٍ إرسال الملف… '+
+     Math.round(done/total*100)+'%');},
+   onRetry:()=>setLoadingText(
+    'انقطع إرسال جزء من الملف، إعادة المحاولة تلقائياً من حيث توقف…')});
   clearReply();await sync();renderChat(true);toast('أُرسل الملف');
- }catch(e){toast(e.message+' — أعد إرفاق الملف نفسه وسيستأنف من حيث توقف');}
+ }catch(e){
+  // زر إعادة محاولة يستأنف من الأجزاء المحفوظة لا من الصفر
+  if(e.resumable){
+   modal('<h3>تعذر إكمال إرسال الملف</h3><p>'+esc(e.message)+'</p>'
+    +'<div class="row"><button id="retryUploadBtn">🔄 إعادة المحاولة والاستئناف</button>'
+    +'<button class="ghost" onclick="closeModal()">لاحقاً</button></div>');
+   const b=$('#retryUploadBtn');
+   if(b)b.onclick=()=>{closeModal();
+    uploadFile(file,kind,targetChat);};
+  }else toast(e.message);}
  finally{$('#progressWrap').classList.add('hidden');hideLoading();}
 }
 // ---- رسالة صوتية ----
@@ -5255,6 +5381,8 @@ function stopIncWatchdog(){
 function wakeForIncomingCall(inc){
  const plan=incomingWakePlan({
   hidden:document.visibilityState==='hidden',
+  visible:document.visibilityState!=='hidden',
+  focused:document.hasFocus?document.hasFocus():true,
   electron:!!window.require,
   android:!!window.SparkAndroid});
  // سطح مكتب: إظهار النافذة وتركيزها ووميض شريط المهام
