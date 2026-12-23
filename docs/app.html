@@ -42,8 +42,15 @@ a{color:var(--link)}.muted{color:var(--muted);font-size:13px}.hidden{display:non
 #main{display:flex;flex-direction:column;min-width:0;min-height:0;height:100%;background:var(--bg);background-image:radial-gradient(#16242d 1px,transparent 1px);background-size:22px 22px}
 #chatView{display:flex;flex-direction:column;flex:1;min-height:0;height:100%}
 #msgs{flex:1 1 auto;min-height:0;overflow:auto;padding:18px 7%;display:flex;flex-direction:column;gap:6px;-webkit-overflow-scrolling:touch}
-.msg{font-size:var(--msgfont);max-width:72%;padding:8px 11px 5px;border-radius:12px;background:var(--panel2);align-self:flex-start;box-shadow:0 1px 2px #0006;word-break:break-word}
-.msg.mine{background:var(--mine);align-self:flex-end}.msg .meta{font-size:11px;color:#a7c4bb;text-align:left;margin-top:3px}
+.msg{font-size:var(--msgfont);max-width:72%;padding:8px 11px 5px;border-radius:12px;background:var(--panel2);box-shadow:0 1px 2px #0006;word-break:break-word}
+/* محاذاة صريحة (v1.8.0): كل وارد يميناً وكل صادر يساراً،
+   نصاً ومكالمة وصورة وفيديو وصوتاً وملفاً وملصقاً، فردياً وجماعياً */
+.msg.incoming{align-self:flex-start;margin-left:auto;margin-right:0;
+ background:var(--panel2);border-right:4px solid var(--accent2);
+ border-top-right-radius:4px;text-align:right}
+.msg.outgoing,.msg.mine{align-self:flex-end;margin-right:auto;margin-left:0;
+ background:var(--mine);border-left:4px solid var(--accent);
+ border-top-left-radius:4px;text-align:right}.msg .meta{font-size:11px;color:#a7c4bb;text-align:left;margin-top:3px}
 .msg .sender{color:var(--link);font-size:13px;font-weight:bold}.quote{border-inline-start:4px solid var(--accent2);background:#0004;padding:6px;border-radius:6px;font-size:13px;margin-bottom:5px}
 .msg img,.msg video{max-width:min(340px,70vw);border-radius:10px;display:block}.msg audio{width:min(300px,65vw)}
 .mediaPlayer{width:min(340px,72vw);margin-top:6px}
@@ -87,7 +94,11 @@ a{color:var(--link)}.muted{color:var(--muted);font-size:13px}.hidden{display:non
 @keyframes sparkFall{0%{transform:translateY(-4px) rotate(0);opacity:1}100%{transform:translateY(14px) rotate(160deg);opacity:0}}
 @keyframes sparkWave{0%,100%{transform:rotate(0)}50%{transform:rotate(-28deg)}}
 #composer{display:flex;gap:8px;align-items:flex-end;padding:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px));background:var(--panel2);flex:none;position:relative;z-index:5;border-top:1px solid var(--border)}
-#composer textarea{flex:1;min-width:0;resize:none;max-height:120px;border-radius:22px}
+#composer textarea{flex:1;min-width:0;resize:none;max-height:120px;border-radius:22px;transition:all .18s ease;line-height:1.5}
+#composer.composing{gap:6px}
+#composer.composing textarea{font-size:18px;max-height:38dvh;border-radius:16px;padding:14px}
+#composer.composing .sideBtn{display:none!important}
+#composer.composing #sendBtn{width:54px;height:54px;font-size:24px;background:var(--accent2);color:#04241c}
 html.kb-open #composer{padding-bottom:10px}
 .round{width:48px;height:48px;border-radius:50%;padding:0;font-size:20px;flex:none}
 #emojiBar{display:flex;gap:4px;padding:8px;background:var(--panel3);overflow:auto;flex:none;max-height:120px}#emojiBar button{background:transparent;font-size:24px;padding:5px}
@@ -112,7 +123,18 @@ html.kb-open #composer{padding-bottom:10px}
 #empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--muted);gap:10px;text-align:center;padding:20px}
 @media(max-width:760px){#app{grid-template-columns:1fr}#main{display:none}#app.chatOpen #side{display:none}#app.chatOpen #main{display:flex}
 #msgs{padding:14px 4%}.msg{max-width:86%}#backBtn{display:inline-block!important}
-#composer{gap:5px;padding-inline:6px}.round{width:42px;height:42px;font-size:18px}}
+#composer{gap:5px;padding-inline:6px}.round{width:42px;height:42px;font-size:18px}
+.topbar{gap:4px;padding-inline:6px}.topbar .iconbtn{padding:6px;font-size:18px}
+.callBtns{flex-wrap:wrap;justify-content:center;max-width:96vw}
+.modal{padding:8px}.modal .box{padding:16px;max-height:94dvh}}
+@media(max-width:380px){.round{width:38px;height:38px;font-size:16px}
+#composer{gap:4px;padding-inline:4px}#msgs{padding:10px 3%}
+.msg{max-width:90%}.topbar .avatar{width:38px;height:38px}
+.callBtns button{width:54px;height:54px;font-size:21px}
+.storyItem{width:56px}.storyItem .avatar{width:48px;height:48px}}
+@media(max-width:320px){.round{width:34px;height:34px;font-size:15px}
+#composer textarea{padding:10px;font-size:15px}
+.topbar .iconbtn{padding:4px;font-size:16px}}
 #backBtn{display:none}
 
 .spinner{width:34px;height:34px;border-radius:50%;border:4px solid var(--border2);border-top-color:var(--accent2);animation:spin .8s linear infinite;flex:none}
@@ -124,7 +146,7 @@ html.kb-open #composer{padding-bottom:10px}
 #loading{position:fixed;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;pointer-events:none}
 #loading .pill{display:flex;gap:14px;align-items:center;background:var(--panel)ee;border:1px solid var(--border2);border-radius:16px;padding:16px 22px;box-shadow:0 10px 40px #000a;font-weight:bold}
 .phoneRow{display:flex;gap:8px;direction:ltr}.phoneRow select{flex:1.15;min-width:0}.phoneRow input{flex:1.6;min-width:0}
-.msg.system{align-self:center;background:var(--panel3);color:var(--muted2);font-size:13px;text-align:center;border-radius:10px;padding:6px 14px}
+.msg.system{background:var(--panel3);color:var(--muted2);font-size:13px;text-align:center;border-radius:10px;padding:6px 14px}
 .callRing{width:150px;height:150px;border-radius:50%;display:flex;align-items:center;justify-content:center;position:relative;margin:auto}
 .callRing::before{content:'';position:absolute;inset:0;border-radius:50%;border:5px solid #ffffff22;border-top-color:var(--accent2);animation:spin .9s linear infinite}
 .callRing.noSpin::before{animation:none;border-top-color:#ffffff22}
@@ -163,6 +185,46 @@ html.kb-open #composer{padding-bottom:10px}
 .bigAvatar{width:130px;height:130px;border-radius:50%;margin:auto;background:var(--accent);display:flex;align-items:center;justify-content:center;font-size:56px;overflow:hidden}
 .bigAvatar img{width:100%;height:100%;object-fit:cover}
 .storyViewImg{width:100%;max-height:60dvh;object-fit:contain;border-radius:14px;background:#000}
+.storyTextCard{min-height:46dvh;border-radius:16px;display:flex;align-items:center;justify-content:center;padding:28px;color:#fff;font-size:30px;font-weight:bold;line-height:1.7;white-space:pre-wrap;word-break:break-word}
+.storyReel{width:100%;height:62dvh;object-fit:contain;border-radius:14px;background:#000}
+.storyKindRow{display:flex;gap:8px;margin:10px 0}.storyKindRow button{flex:1}
+.storyKindRow button.on{background:var(--accent);color:#fff}
+.bgSwatches{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.viewerRow{display:flex;gap:10px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--border);text-align:right}
+.viewerRow .avatar{width:42px;height:42px;font-size:18px;flex:none}
+#mediaViewer{position:fixed;inset:0;z-index:90;background:#000e;display:flex;flex-direction:column}
+#mediaViewer .mvBar{display:flex;gap:8px;align-items:center;padding:10px;color:#fff;flex:none;flex-wrap:wrap}
+#mediaViewer .mvBar b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mediaViewer .mvBody{flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;min-height:0}
+#mediaViewer img.mvImg{max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in;transition:transform .15s}
+#mediaViewer iframe.mvPdf{width:100%;height:100%;border:0;background:#fff}
+.preview img{cursor:zoom-in}
+.birdsOnly{display:none!important}
+/* شكل الشات الأساسي (v1.8.0): رمادي فاتح بنقش طيور أصلي مرسوم
+   بـSVG، فقاعات خضراء داكنة مستديرة، شريط كتابة أبيض مستدير */
+html[data-chat-style="birds"] #msgs{background-color:#e8ecea;
+ background-image:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'><g fill='none' stroke='%239db3a8' stroke-width='2' stroke-linecap='round' opacity='.55'><path d='M18 34q7-8 14 0q7-8 14 0'/><path d='M66 78q6-7 12 0q6-7 12 0'/><path d='M30 96q5-6 10 0q5-6 10 0'/><circle cx='92' cy='26' r='2.5' fill='%239db3a8'/><circle cx='52' cy='58' r='2' fill='%239db3a8'/></g></svg>");background-size:120px}
+html[data-chat-style="birds"] .msg{border-radius:20px;padding:10px 14px 6px}
+html[data-chat-style="birds"] .msg.outgoing,
+html[data-chat-style="birds"] .msg.mine{background:#14532d;color:#fff;
+ border-left:0;border-top-left-radius:6px}
+html[data-chat-style="birds"] .msg.incoming{background:#fff;color:#17352a;
+ border-right:0;border-top-right-radius:6px}
+html[data-chat-style="birds"] .msg .meta{color:#9fc5b2}
+html[data-chat-style="birds"] .msg.incoming .meta{color:#7a8b83}
+html[data-chat-style="birds"] #composer{background:#f4f6f5}
+html[data-chat-style="birds"] #composer textarea{background:#fff;
+ color:#17352a;border:1px solid #cfd8d3;border-radius:26px}
+html[data-chat-style="birds"] #composer .round{background:transparent;
+ color:#14532d;font-size:23px}
+html[data-chat-style="birds"] #composer #sendBtn{background:#14532d;color:#fff}
+html[data-chat-style="birds"] .birdsOnly{display:inline-flex!important;
+ align-items:center;justify-content:center}
+html[data-chat-style="birds"] #chatView .topbar{background:#fff;color:#17352a}
+html[data-chat-style="birds"] #chatView .topbar .iconbtn{color:#14532d}
+.styleCard{flex:1;border:2px solid var(--border);border-radius:14px;
+ padding:12px;cursor:pointer;text-align:center;background:var(--panel2)}
+.styleCard.on{border-color:var(--accent2);box-shadow:0 0 0 2px var(--accent2)}
 
 </style></head><body>
 <div id="splash"><div class="slogo">⚡💬</div><h1>SparkChat</h1><div class="spinner"></div></div>
@@ -216,15 +278,18 @@ html.kb-open #composer{padding-bottom:10px}
    <div id="replyBar" class="hidden" style="padding:8px 14px;background:var(--panel3)"></div>
    <div id="emojiBar" class="hidden"></div>
    <div id="composer">
-    <button class="round ghost" id="emojiBtn" title="إيموجي وملصقات">😊</button>
-    <button class="round ghost" id="attachBtn" title="إرفاق ملف بجميع الأنواع حتى 8 ميغابايت">📎</button>
+    <button class="round ghost sideBtn" id="emojiBtn" title="إيموجي وملصقات">😊</button>
+    <button class="round ghost sideBtn" id="attachBtn" title="إرفاق ملف بجميع الأنواع حتى 8 ميغابايت">📎</button>
     <input type="file" id="fileInput" class="hidden">
-    <button class="round ghost" id="cameraBtn" title="تصوير بالكاميرا وإرسال مباشرة">📷</button>
+    <button class="round ghost sideBtn" id="cameraBtn" title="تصوير بالكاميرا وإرسال مباشرة">📷</button>
+    <button class="round ghost sideBtn" id="locationBtn" title="إرسال موقعي الحالي">📍</button>
+    <button class="round ghost sideBtn birdsOnly" id="galleryBtn" title="صورة من المعرض">🖼️</button>
+    <button class="round ghost sideBtn birdsOnly" id="heartBtn" title="إرسال قلب">❤️</button>
     <input type="file" id="cameraInput" class="hidden" accept="image/*,video/*" capture="environment">
-    <textarea id="msgText" rows="1" placeholder="اكتب رسالة"></textarea>
-    <button class="round ghost" id="scheduleBtn" title="جدولة إرسال">⏰</button>
+    <textarea id="msgText" rows="1" enterkeyhint="send" placeholder="اكتب رسالة — إنتر للإرسال"></textarea>
+    <button class="round ghost sideBtn" id="scheduleBtn" title="جدولة إرسال">⏰</button>
     <button class="round" id="sendBtn" title="إرسال">➤</button>
-    <button class="round ghost" id="voiceBtn" title="رسالة صوتية">🎤</button>
+    <button class="round ghost sideBtn" id="voiceBtn" title="رسالة صوتية">🎤</button>
    </div>
   </div>
  </main>
@@ -260,7 +325,7 @@ html.kb-open #composer{padding-bottom:10px}
 </div>
 <script>
 'use strict';
-const VERSION='1.7.1', MAX_FILE=8*1024*1024;
+const VERSION='1.8.0', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -297,7 +362,9 @@ function resolveServerUrl(o){
 // طلب API بسيط CORS: POST بنوع text/plain دون ترويسات مخصصة فلا
 // preflight، والمتصفح يتبع إعادة توجيه Apps Script تلقائياً.
 function apiRequestInit(action,data,token){
+ const urgent=/^(call|signal)/.test(String(action||''));
  return {method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+  keepalive:true,priority:urgent?'high':'auto',
   body:JSON.stringify({action,token,...(data||{})})};}
 // SERVER-LOGIC-END
 // UPDATE-LOGIC-START
@@ -520,6 +587,11 @@ function themeVars(pref,systemDark){
   '--mine':mode==='light'?acc.mineLight:acc.mine,
   '--chatbg':mode==='light'?bg.light:bg.dark,
   '--msgfont':((pref&&pref.font)||16)+'px'}};}
+const CHAT_STYLES=[
+ {id:'birds',name:'الأساسي — طيور خضراء'},
+ {id:'classic',name:'الحالي — كلاسيكي'}];
+function pickChatStyle(id){
+ return CHAT_STYLES.some(x=>x.id===id)?id:'birds';}
 // THEME-LOGIC-END
 // SYNC-LOGIC-START
 function mergeSyncState(prev,next,avatarCache){
@@ -671,6 +743,7 @@ function applyTheme(){
  const systemDark=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches;
  const t=themeVars(pref,systemDark);
  document.documentElement.dataset.theme=t.mode;
+ document.documentElement.dataset.chatStyle=pickChatStyle(pref.chatStyle);
  Object.entries(t.vars).forEach(([k,v])=>
   document.documentElement.style.setProperty(k,v));}
 applyTheme();
@@ -763,6 +836,99 @@ function waveBars(seed,count){
   out.push(20+((x>>8)%80));}
  return out;}
 // PLAYER-LOGIC-END
+// V18-LOGIC-START
+// v1.8.0: مشاهدو الحالة بالأسماء، حالة ريلز/كتابة، فتح صورة وPDF
+// داخل الشات، وتسريع اتصال إضافي فوق آلة حالة v1.7.1.
+const STORY_BGS_CLIENT=['#075e54','#128c7e','#25d366','#34b7f1',
+ '#7c4dff','#e91e63','#ff5722','#795548','#37474f','#000000'];
+const STORY_REEL_MAX_SEC=60;
+function storyKindClient(story){
+ if(story&&['text','image','video'].includes(story.kind))
+  return story.kind;
+ return story&&story.image?'image':'text';}
+function pickStoryBg(bg){
+ return STORY_BGS_CLIENT.includes(bg)?bg:STORY_BGS_CLIENT[0];}
+function validateStoryDraft(d){
+ d=d||{};
+ if(d.kind==='text'){
+  if(!String(d.text||'').trim())
+   return {ok:false,error:'اكتب نص حالة الكتابة'};
+  return {ok:true,kind:'text',bg:pickStoryBg(d.bg)};}
+ if(d.kind==='video'){
+  if(!d.hasVideo)return {ok:false,error:'اختر مقطع ريلز أو صوّره'};
+  if((Number(d.size)||0)>8*1024*1024)
+   return {ok:false,error:'مقطع الحالة يجب ألا يتجاوز 8 ميغابايت'};
+  if(d.duration&&d.duration>STORY_REEL_MAX_SEC)
+   return {ok:false,error:'حالة الريلز بحد أقصى '+STORY_REEL_MAX_SEC+' ثانية'};
+  return {ok:true,kind:'video'};}
+ if(!d.hasImage&&!String(d.text||'').trim())
+  return {ok:false,error:'اكتب نصاً أو اختر صورة للحالة'};
+ return {ok:true,kind:'image'};}
+function storyViewersSorted(viewers){
+ return (viewers||[]).filter(v=>v&&v.id).slice()
+  .sort((a,b)=>(b.seenAt||0)-(a.seenAt||0));}
+function isPdfFile(name,mime){
+ return String(mime||'').toLowerCase().includes('application/pdf')
+  ||fileExtOf(name)==='pdf';}
+function pdfViewerSrc(url,page,zoom){
+ const p=Math.max(1,Math.floor(Number(page)||1));
+ const z=Math.max(25,Math.min(400,Math.round(Number(zoom)||100)));
+ return url+'#page='+p+'&zoom='+z+'&toolbar=1&navpanes=0';}
+function clampZoom(z){return Math.max(25,Math.min(400,Math.round(z)||100));}
+function nextZoom(z,dir){
+ const steps=[50,75,100,125,150,200,300,400];
+ const cur=clampZoom(z);
+ if(dir>0)return steps.find(x=>x>cur)||400;
+ return [...steps].reverse().find(x=>x<cur)||50;}
+function msgSideClass(fromId,meId){
+ return fromId===meId?'outgoing mine':'incoming';}
+function composerPlan(text,focused){
+ const has=!!String(text||'').trim();
+ const composing=!!(focused&&has);
+ return {composing,hideSide:composing,
+  maxHeightVh:composing?38:0,fontPx:composing?18:16};}
+function enterAction(key,shift,ctrl,meta,isComposing){
+ if(key!=='Enter'||isComposing)return 'none';
+ if(shift)return 'newline';
+ return 'send';}
+function responsivePlan(width){
+ const w=Number(width)||0;
+ if(w<=320)return {round:34,gap:4,msgMaxPct:90,callBtn:54};
+ if(w<=380)return {round:38,gap:4,msgMaxPct:90,callBtn:54};
+ if(w<=760)return {round:42,gap:5,msgMaxPct:86,callBtn:62};
+ return {round:48,gap:8,msgMaxPct:72,callBtn:62};}
+function composerFits(width,composing){
+ const plan=responsivePlan(width);
+ const buttons=composing?1:6;
+ const needed=buttons*plan.round+(buttons+1)*plan.gap+72;
+ return needed<=width;}
+function parseLocationText(text){
+ try{const o=JSON.parse(text||'');
+  if(!isFinite(Number(o.lat))||!isFinite(Number(o.lng))||
+     Math.abs(Number(o.lat))>90||Math.abs(Number(o.lng))>180)return null;
+  return {lat:Number(o.lat),lng:Number(o.lng),
+   acc:Math.max(0,Number(o.acc)||0),
+   liveUntil:Math.max(0,Number(o.liveUntil)||0)};}
+ catch(e){return null;}}
+function googleMapsUrl(loc){
+ return 'https://www.google.com/maps?q='+
+  Number(loc.lat).toFixed(6)+','+Number(loc.lng).toFixed(6);}
+function locationErrorAr(e){
+ if(e&&e.code===1)
+  return 'إذن الموقع مرفوض. فعّله من إعدادات المتصفح/التطبيق لهذا الموقع ثم أعد المحاولة؛ لا يستطيع البرنامج منح الإذن لنفسه.';
+ if(e&&e.code===2)return 'تعذر تحديد موقعك الآن، تحقق من GPS ثم أعد المحاولة.';
+ if(e&&e.code===3)return 'انتهت مهلة تحديد الموقع، أعد المحاولة في مكان مفتوح.';
+ return 'تعذر الحصول على موقعك، تحقق من إذن الموقع وGPS.';}
+function isLiveLocation(loc,now){
+ return !!(loc&&loc.liveUntil&&(now||Date.now())<loc.liveUntil);}
+function backAction(o){
+ o=o||{};
+ if(o.mediaViewer)return 'close-viewer';
+ if(o.modal)return 'close-modal';
+ if(o.emojiOpen||o.replyOpen)return 'close-panel';
+ if(o.chatOpen)return 'close-chat';
+ return 'background';}
+// V18-LOGIC-END
 // GLARE-LOGIC-START
 // مكالمتان متزامنتان بين الطرفين نفسيهما: الخادم يحسم واحدة (الأسبق
 // وصولاً) والثانية تتحول لقبول لها، فلا رنين مزدوج عند الطرفين.
@@ -1116,14 +1282,16 @@ function layoutHeights(viewportH,topbarH,composerH,safeBottom,appTop){
 // وتراجع أسي عند أخطاء الشبكة. الهدف دورة كاملة (طلب+انتظار).
 function signalPollPeriodMs(o){
  o=o||{};
- if(o.errors>0)return Math.min(8000,900*Math.pow(2,Math.min(4,o.errors)));
- if(o.inCall||o.ringing)return 450;
- if(!o.visible)return 2500;
- if((o.idleMs||0)>120000)return 2000;
- if((o.idleMs||0)>30000)return 1400;
- return 900;}
+ // v1.8.0 أقصى تسريع: دورة استطلاع أقصر أثناء الرنين/المكالمة
+ // والنشاط، مع بقاء التراجع الأسي عند الأخطاء حماية للحصص.
+ if(o.errors>0)return Math.min(8000,500*Math.pow(2,Math.min(4,o.errors)));
+ if(o.inCall||o.ringing)return 250;
+ if(!o.visible)return 1500;
+ if((o.idleMs||0)>120000)return 1200;
+ if((o.idleMs||0)>30000)return 800;
+ return 500;}
 function nextPollWaitMs(periodMs,elapsedMs){
- return Math.max(60,(Number(periodMs)||900)-(Number(elapsedMs)||0));}
+ return Math.max(30,(Number(periodMs)||500)-(Number(elapsedMs)||0));}
 // إدخالات صندوق الإشارات: إزالة مكرر بالمعرف، وفرز زمني، وفصل الأنواع
 function planInboxEntries(entries,seenIds){
  const fresh=[],seen=new Set(seenIds||[]);
@@ -1139,7 +1307,7 @@ function planInboxEntries(entries,seenIds){
   maxT:fresh.reduce((m,e)=>Math.max(m,e.t||0),0)};}
 // تجميع مرشحي ICE: إرسال عند بلوغ العدد أو انقضاء النافذة القصيرة،
 // في طلب كتابة واحد بدل طلب لكل مرشح.
-const ICE_BATCH_MAX=8,ICE_BATCH_MS=180;
+const ICE_BATCH_MAX=4,ICE_BATCH_MS=60;
 function iceBatchDecision(bufferedCount,waitedMs){
  if(bufferedCount<=0)return 'wait';
  if(bufferedCount>=ICE_BATCH_MAX)return 'flush';
@@ -1152,16 +1320,26 @@ function callLatencyModel(){
  const pollDur=450,pollPeriod=900,saveTail=700;
  const discoverOld=syncPeriod/2+syncDur;
  const discoverNew=pollPeriod/2+pollDur;
+ // v1.8.0: استطلاع 500/250 بدل 900/450، تجميع ICE 60ms بدل 180،
+ // تجميع مرشحين مسبقاً (iceCandidatePoolSize) وتهيئة اتصال عند فتح
+ // المحادثة، وطلبات مكالمة بأولوية عالية واتصال مُبقى حياً.
+ const pollPeriod18=500,pollDur18=380,iceWait18=60,iceWait17=180;
+ const discover18=pollPeriod18/2+pollDur18;
+ const ring17=offer+(write-saveTail)+discoverNew;
+ const accept17=200+(write-saveTail)+discoverNew;
  return {
   ringOldAvgMs:media+offer+write+discoverOld,
   ringOldP95Ms:media+offer+write+syncPeriod*0.95+syncDur,
-  // جديد: عرض فوري بالتوازي مع الوسائط، دعوة تُدفع لصندوق المدعو قبل
-  // ذيل حفظ القاعدة، واكتشاف باستطلاع خفيف
-  ringNewAvgMs:offer+(write-saveTail)+discoverNew,
+  ringNewAvgMs:ring17,
   ringNewP95Ms:offer+(write-saveTail)+pollPeriod*0.95+pollDur,
   acceptOldAvgMs:media+150+write+discoverOld,
-  // قبول جديد: رد يُبنى ويُرسل بالتوازي مع تجهيز الوسائط
-  acceptNewAvgMs:200+(write-saveTail)+discoverNew};}
+  acceptNewAvgMs:accept17,
+  // قبل/بعد v1.8.0 بنفس الافتراضات المعلنة
+  ringBefore18AvgMs:ring17,acceptBefore18AvgMs:accept17,
+  ringV18AvgMs:offer+(write-saveTail)+discover18,
+  ringV18P95Ms:offer+(write-saveTail)+pollPeriod18*0.95+pollDur18,
+  acceptV18AvgMs:150+(write-saveTail)+discover18,
+  iceWaitBefore18Ms:iceWait17,iceWaitV18Ms:iceWait18};}
 // SPEED-LOGIC-END
 
 // NOTIFY-LOGIC-START
@@ -1833,10 +2011,10 @@ function saveDraft(chatId,text){try{const o=JSON.parse(localStorage.getItem('spa
  localStorage.setItem('sparkDrafts',JSON.stringify(o));}catch(e){}}
 function openChat(id){
  if(activeChat&&activeChat!==id)saveDraft(activeChat,$('#msgText').value);
- activeChat=id;$('#app').classList.add('chatOpen');
+ activeChat=id;$('#app').classList.add('chatOpen');sparkNavPush();
  $('#msgText').value=draftOf(id);markLocalRead(id);
  $('#empty').classList.add('hidden');$('#chatView').classList.remove('hidden');
- api('markRead',{chatId:id}).then(sync).catch(()=>{});renderChat(true);renderSide();}
+ api('markRead',{chatId:id}).then(sync).catch(()=>{});renderChat(true);renderSide();warmCallStack();}
 $('#backBtn').onclick=()=>{$('#app').classList.remove('chatOpen');activeChat=null;};
 function ticks(m){if(m.from!==me.id)return '';
  const others=state.chats.find(c=>c.id===m.chatId)?.members.filter(x=>x.id!==me.id)||[];
@@ -1854,12 +2032,15 @@ const mediaElCache=new Map();   // fileId -> عنصر المشغل نفسه (ل�
 function fileHtml(m){
  if(!m.file)return '';
  const f=m.file,kind=mediaKindOf(f.name,f.mime,m.kind);
+ const pdf=isPdfFile(f.name,f.mime);
  const icon=kind==='video'?'🎬':kind==='audio'?(m.kind==='voice'?'🎤':'🎵')
-  :kind==='image'?'🖼️':'📎';
+  :kind==='image'?'🖼️':pdf?'📕':'📎';
  const label=m.kind==='voice'?'رسالة صوتية':f.name;
  return `<div data-file="${f.id}" data-kind="${kind}" data-name="${esc(f.name)}"
   data-mime="${esc(f.mime||'')}" data-voice="${m.kind==='voice'?'1':''}">
   <div class="fileRow"><span>${icon} ${esc(label)} (${(f.size/1024).toFixed(0)} ك.ب)</span>
+  ${kind==='image'?`<button class="ghost dlBtn" onclick="openImageViewer('${f.id}')">🔍 فتح الصورة</button>`:''}
+  ${pdf?`<button class="ghost dlBtn" onclick="openPdfViewer('${f.id}')">📖 فتح PDF</button>`:''}
   <button class="ghost dlBtn" onclick="forwardMsg('${m.id}')">↪️ تحويل/مشاركة</button>
   ${navigator.share?`<button class="ghost dlBtn" onclick="shareFileExternal('${f.id}')">📤 مشاركة خارج البرنامج</button>`:''}
   <button class="ghost dlBtn" onclick="downloadFile('${f.id}')">⬇️ تنزيل</button></div>
@@ -1875,6 +2056,72 @@ window.downloadFile=async id=>{try{
  a.href='data:'+correctedMime(j.name,j.mime)+';base64,'+j.data;
  a.download=j.name;a.click();
  }catch(e){toast(e.message)}};
+// فتح الصورة/PDF مباشرة داخل البرنامج دون مغادرة المحادثة (v1.8.0)
+let mvZoom=100,mvPage=1,mvFileId='';
+function closeMediaViewer(){
+ const v=$('#mediaViewer');if(v)v.remove();mvFileId='';}
+window.closeMediaViewer=closeMediaViewer;
+function mediaViewerShell(title,bodyHtml,extraBar){
+ closeMediaViewer();sparkNavPush();
+ const v=document.createElement('div');v.id='mediaViewer';
+ v.innerHTML=`<div class="mvBar"><b>${esc(title)}</b>${extraBar||''}
+  ${navigator.share?`<button class="ghost" onclick="shareFileExternal('${mvFileId}')">📤 مشاركة</button>`:''}
+  <button class="ghost" onclick="downloadFile('${mvFileId}')">⬇️ تنزيل</button>
+  <button class="danger" onclick="closeMediaViewer()">✖ إغلاق</button></div>
+  <div class="mvBody">${bodyHtml}</div>`;
+ document.body.appendChild(v);return v;}
+window.openImageViewer=async fileId=>{
+ mvFileId=fileId;mvZoom=100;
+ mediaViewerShell('جارٍ فتح الصورة…',
+  '<div style="color:#fff">جارٍ تجهيز الصورة…</div>');
+ try{
+  const entry=await fetchMedia(fileId);
+  if(mvFileId!==fileId)return;
+  const bar=`<button class="ghost" onclick="mvZoomStep(-1)">➖</button>
+   <span id="mvZoomLbl">100%</span>
+   <button class="ghost" onclick="mvZoomStep(1)">➕</button>`;
+  const v=mediaViewerShell(entry.name,
+   `<img class="mvImg" id="mvImg" src="${entry.url}" alt="${esc(entry.name)}">`,bar);
+  const img=v.querySelector('#mvImg');
+  img.ondblclick=()=>mvZoomStep(mvZoom>=200?-1:1);
+ }catch(e){closeMediaViewer();toast(e.message);}};
+window.mvZoomStep=dir=>{
+ mvZoom=nextZoom(mvZoom,dir);
+ const img=$('#mvImg'),lbl=$('#mvZoomLbl'),frame=$('#mvPdf');
+ if(lbl)lbl.textContent=mvZoom+'%';
+ if(img){img.style.transform='scale('+(mvZoom/100)+')';
+  img.style.cursor=mvZoom>100?'zoom-out':'zoom-in';}
+ if(frame&&frame.dataset.url)
+  frame.src=pdfViewerSrc(frame.dataset.url,mvPage,mvZoom);};
+window.mvPdfPage=delta=>{
+ mvPage=Math.max(1,mvPage+delta);
+ const frame=$('#mvPdf'),lbl=$('#mvPageLbl');
+ if(lbl)lbl.textContent='صفحة '+mvPage;
+ if(frame&&frame.dataset.url)
+  frame.src=pdfViewerSrc(frame.dataset.url,mvPage,mvZoom);};
+window.openPdfViewer=async fileId=>{
+ mvFileId=fileId;mvZoom=100;mvPage=1;
+ mediaViewerShell('جارٍ فتح PDF…',
+  '<div style="color:#fff">جارٍ تجهيز ملف PDF…</div>');
+ try{
+  const entry=await fetchMedia(fileId);
+  if(mvFileId!==fileId)return;
+  const bar=`<button class="ghost" onclick="mvPdfPage(-1)">◀ السابق</button>
+   <span id="mvPageLbl">صفحة 1</span>
+   <button class="ghost" onclick="mvPdfPage(1)">التالي ▶</button>
+   <button class="ghost" onclick="mvZoomStep(-1)">➖</button>
+   <span id="mvZoomLbl">100%</span>
+   <button class="ghost" onclick="mvZoomStep(1)">➕</button>`;
+  // عارض PDF الأصلي في المتصفح/التطبيق: صفحات وتنقل وتكبير دون
+  // تطبيق خارجي؛ بعض متصفحات الجوال تعرض الصفحة الأولى فقط،
+  // وعندها يبقى التنزيل/المشاركة من الشريط أعلاه.
+  mediaViewerShell(entry.name,
+   `<iframe class="mvPdf" id="mvPdf" title="${esc(entry.name)}"
+     data-url="${entry.url}"
+     src="${pdfViewerSrc(entry.url,1,100)}"></iframe>`,bar);
+ }catch(e){closeMediaViewer();toast(e.message);}};
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&$('#mediaViewer'))closeMediaViewer();});
 function b64ToBlobUrl(data,mime){
  const bin=atob(data);const bytes=new Uint8Array(bin.length);
  for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
@@ -1989,7 +2236,8 @@ async function loadPreviews(){
     el.dataset.voice?'voice':'file');
    let node;
    if(kind==='image'){node=document.createElement('img');node.src=entry.url;
-    node.alt=entry.name;}
+    node.alt=entry.name;node.title='اضغط لفتح الصورة مكبرة';
+    node.onclick=()=>openImageViewer(fileId);}
    else if(kind==='video')node=buildVideoPlayer(fileId,entry);
    else node=buildAudioPlayer(fileId,entry,el.dataset.voice==='1');
    mediaElCache.set(fileId,node);
@@ -2039,13 +2287,14 @@ function renderChat(scroll){
  box.innerHTML=c.messages.map(m=>{
   const q=m.replyTo?c.messages.find(x=>x.id===m.replyTo):null;
   const body=m.deleted?'<i class="muted">حُذفت هذه الرسالة</i>':
+   m.kind==='location'?locationCardHtml(m):
    m.kind==='sticker'?(isSparkSticker(m.text)
      ?sparkStickerSvg(sparkStickerId(m.text),120)
       +`<div class="sparkName">${esc(sparkStickerName(m.text))}</div>`
      :esc(m.text)):m.file||m.kind==='voice'?fileHtml(m):esc(m.text).replace(/\n/g,'<br>');
-  if(m.kind==='call')return `<div class="msg system" data-msg="${m.id}">${esc(m.text)}
+  if(m.kind==='call')return `<div class="msg ${msgSideClass(m.from,me.id)} callLog" data-msg="${m.id}">📞 ${esc(m.text)}
    <span class="muted">· ${fmtTime(m.t)}</span></div>`;
-  return `<div class="msg ${m.from===me.id?'mine':''} ${m.kind==='sticker'?'sticker':''}" data-msg="${m.id}">
+  return `<div class="msg ${msgSideClass(m.from,me.id)} ${m.kind==='sticker'?'sticker':''}" data-msg="${m.id}">
    ${c.type==='group'&&m.from!==me.id?`<div class="sender" style="cursor:pointer" onclick="showUserProfile('${m.from}')">${esc(senderName(c,m))}</div>`:''}
    ${q?`<div class="quote">${esc(q.deleted?'رسالة محذوفة':q.text||'📎 ملف')}</div>`:''}
    ${forwardedLabelAr(m)?`<div class="muted" style="font-size:12px">${forwardedLabelAr(m)}</div>`:''}
@@ -2055,7 +2304,7 @@ function renderChat(scroll){
    <div class="meta">${fmtTime(m.t)}${m.edited?' · معدّلة':''}${m.expiresAt?' · ⏳':''}${ticks(m)}
    <button class="iconbtn" style="font-size:13px;padding:2px" onclick="msgMenu('${m.id}')">⋮</button></div></div>`}).join('')
   +pendingMsgs.filter(pm=>pm.chatId===c.id).map(pm=>
-   `<div class="msg mine pending"><div>${esc(pm.text)}</div>
+   `<div class="msg outgoing mine pending"><div>${esc(pm.text)}</div>
     <div class="meta">${pm.status==='failed'
       ?`<span class="fail" onclick="retryPending('${pm.clientId}')">⚠️ فشل الإرسال — اضغط لإعادة الإرسال</span>`
       :'جارٍ الإرسال…'}</div></div>`).join('');
@@ -2174,17 +2423,118 @@ window.editMsg=id=>{const c=state.chats.find(x=>x.id===activeChat),m=c.messages.
 window.saveEdit=async id=>{try{await api('editMessage',{messageId:id,text:$('#editText').value});closeModal();sync();}catch(e){toast(e.message)}};
 window.delMsg=async id=>{if(!confirm('حذف رسالتك؟'))return;
  try{await api('deleteMessage',{messageId:id});closeModal();sync();}catch(e){toast(e.message)}};
-function modal(html){$('#modalRoot').innerHTML=`<div class="modal" onclick="if(event.target===this)closeModal()"><div class="box">${html}</div></div>`;}
+function modal(html){sparkNavPush();$('#modalRoot').innerHTML=`<div class="modal" onclick="if(event.target===this)closeModal()"><div class="box">${html}</div></div>`;}
 window.closeModal=()=>{$('#modalRoot').innerHTML='';};
+// تنقّل بزر/إيماءة رجوع الهاتف (v1.8.0): يغلق المشاهدات والنوافذ
+// أولاً، ثم يعود من المحادثة لقائمة المحادثات، ثم للخلفية دون
+// إغلاق البرنامج أو تسجيل خروج. تاريخ المتصفح يطابق التسلسل نفسه.
+let sparkNavDepth=0;
+function sparkNavPush(){
+ try{history.pushState({sparkNav:++sparkNavDepth},'');}catch(e){}}
+function sparkBackInternal(){
+ const act=backAction({
+  mediaViewer:!!$('#mediaViewer'),
+  modal:!!$('#modalRoot').innerHTML,
+  emojiOpen:!$('#emojiBar').classList.contains('hidden'),
+  replyOpen:!!replyTo,
+  chatOpen:$('#app').classList.contains('chatOpen')});
+ if(act==='close-viewer'){closeMediaViewer();return true;}
+ if(act==='close-modal'){closeModal();return true;}
+ if(act==='close-panel'){
+  $('#emojiBar').classList.add('hidden');clearReply();return true;}
+ if(act==='close-chat'){
+  $('#app').classList.remove('chatOpen');activeChat=null;return true;}
+ return false;}
+window.sparkBack=()=>sparkBackInternal();
+window.addEventListener('popstate',()=>{
+ if(sparkNavDepth>0)sparkNavDepth--;
+ sparkBackInternal();});
+function locationCardHtml(m){
+ const loc=parseLocationText(m.text);
+ if(!loc)return '📍 موقع غير صالح';
+ const live=isLiveLocation(loc);
+ return `<a class="locCard" href="${googleMapsUrl(loc)}" target="_blank"
+   rel="noopener" style="display:block;color:inherit;text-decoration:none">
+  <div style="font-size:34px">📍🗺️</div>
+  <b>${live?'موقعي الحي':'موقعي الحالي'}</b>
+  ${live?'<span class="badge">مباشر</span>':''}
+  <div class="muted" dir="ltr">${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}${
+   loc.acc?' · ±'+Math.round(loc.acc)+'m':''}</div>
+  <div style="color:var(--link);font-weight:bold">فتح في خرائط جوجل ↗</div>
+  ${live?'<div class="muted">يتحدث حتى '+
+   new Date(loc.liveUntil).toLocaleTimeString('ar')+'</div>':''}</a>`;}
+let liveLocWatch=null,liveLocMsgId='',liveLocTimer=null;
+function stopLiveLocation(silent){
+ if(liveLocWatch!==null&&navigator.geolocation)
+  navigator.geolocation.clearWatch(liveLocWatch);
+ liveLocWatch=null;liveLocMsgId='';clearTimeout(liveLocTimer);
+ if(!silent)toast('أُوقفت مشاركة الموقع الحي');}
+window.stopLiveLocation=()=>stopLiveLocation(false);
+async function sendLocation(liveMinutes){
+ if(!activeChat)return toast('اختر محادثة أولاً');
+ if(!navigator.geolocation)
+  return toast('هذا الجهاز/المتصفح لا يدعم تحديد الموقع');
+ showLoading('جارٍ تحديد موقعك…');
+ navigator.geolocation.getCurrentPosition(async pos=>{
+  hideLoading();
+  const liveUntil=liveMinutes?Date.now()+liveMinutes*60000:0;
+  const payload=JSON.stringify({lat:pos.coords.latitude,
+   lng:pos.coords.longitude,acc:pos.coords.accuracy||0,liveUntil});
+  const before=new Set((state.chats.find(c=>c.id===activeChat)
+   ?.messages||[]).map(m=>m.id));
+  await sendText('location',payload);
+  if(liveMinutes){
+   const chat=state.chats.find(c=>c.id===activeChat);
+   const mine=[...(chat?.messages||[])].reverse()
+    .find(m=>m.kind==='location'&&m.from===me.id&&!before.has(m.id));
+   if(mine){
+    stopLiveLocation(true);liveLocMsgId=mine.id;
+    let lastSent=0;
+    liveLocWatch=navigator.geolocation.watchPosition(p2=>{
+     const now=Date.now();if(now-lastSent<10000)return;lastSent=now;
+     api('locationUpdate',{messageId:liveLocMsgId,
+      lat:p2.coords.latitude,lng:p2.coords.longitude,
+      acc:p2.coords.accuracy||0}).catch(()=>stopLiveLocation(true));
+    },()=>stopLiveLocation(true),
+     {enableHighAccuracy:true,maximumAge:5000});
+    liveLocTimer=setTimeout(()=>stopLiveLocation(false),
+     liveMinutes*60000);
+    toast('📍 موقعك الحي يُشارك '+liveMinutes+
+     ' دقيقة ما دام البرنامج مفتوحاً');}}
+ },err=>{hideLoading();toast(locationErrorAr(err));},
+ {enableHighAccuracy:true,timeout:15000,maximumAge:30000});}
+window.sendLocationChoice=minutes=>{closeModal();sendLocation(minutes);};
+$('#locationBtn').onclick=()=>{
+ if(!activeChat)return toast('اختر محادثة أولاً');
+ modal(`<h3>📍 إرسال موقعي</h3>
+ <p class="muted">يُطلب إذن الموقع من جهازك فقط عند الضغط،
+ ولا يُرسل شيء دون موافقتك. نقر بطاقة الموقع يفتح خرائط جوجل.</p>
+ <button style="width:100%;margin-bottom:8px"
+  onclick="sendLocationChoice(0)">📍 موقعي الحالي مرة واحدة</button>
+ <button class="ghost" style="width:100%;margin-bottom:8px"
+  onclick="sendLocationChoice(15)">🔴 موقع حي 15 دقيقة</button>
+ <button class="ghost" style="width:100%;margin-bottom:8px"
+  onclick="sendLocationChoice(60)">🔴 موقع حي ساعة</button>
+ ${liveLocMsgId?'<button class="danger" style="width:100%;margin-bottom:8px" onclick="stopLiveLocation();closeModal()">⏹ إيقاف الموقع الحي الآن</button>':''}
+ <p class="muted">الموقع الحي يتحدث ما دام البرنامج مفتوحاً على جهازك؛
+ إن أُغلق تماماً توقف التحديث وبقي آخر موقع ظاهراً.</p>
+ <button class="ghost" style="width:100%" onclick="closeModal()">إلغاء</button>`);};
+$('#galleryBtn').onclick=()=>{if(!activeChat)return toast('اختر محادثة أولاً');
+ const fi=$('#fileInput');fi.accept='image/*,video/*';fi.click();
+ setTimeout(()=>fi.accept='',500);};
+$('#heartBtn').onclick=()=>{if(activeChat)sendText('text','❤️');};
 async function sendText(kind='text',text=null){
  const t=text??$('#msgText').value.trim();if(!t||!activeChat)return;
  const chatId=activeChat;
  const clientId='c'+Date.now()+Math.random().toString(36).slice(2,10);
  const pm={clientId,chatId,kind,text:t,replyTo:replyTo||'',status:'sending'};
  if(kind==='text'){pendingMsgs.push(pm);renderChat(true);}
+ // إرسال فوري من نقرة واحدة/إنتر: يُفرَّغ مكان الكتابة ويعود لحجمه
+ // فوراً دون انتظار رد الخادم، فلا نقرة ثانية ولا تأخير محسوس.
+ if(text===null){$('#msgText').value='';saveDraft(chatId,'');
+  fitComposer();}
  try{await api('sendMessage',{chatId,kind,text:t,replyTo:pm.replyTo,clientId});
   pm.status='sent';
-  if(text===null){$('#msgText').value='';saveDraft(chatId,'');}
   clearReply();await sync();renderChat(true);}
  catch(e){pm.status='failed';renderChat(true);
   toast('فشل إرسال الرسالة، اضغط عليها لإعادة الإرسال');}
@@ -2196,9 +2546,27 @@ window.retryPending=async clientId=>{
    replyTo:pm.replyTo,clientId:pm.clientId});
   pm.status='sent';await sync();renderChat(true);}
  catch(e){pm.status='failed';renderChat(false);toast('ما زال الإرسال فاشلاً، تحقق من الاتصال');}};
+function fitComposer(){
+ const ta=$('#msgText'),box=$('#composer');if(!ta||!box)return;
+ const plan=composerPlan(ta.value,document.activeElement===ta);
+ box.classList.toggle('composing',plan.composing);
+ ta.style.height='auto';
+ const cap=plan.composing?Math.round(innerHeight*.38):120;
+ ta.style.height=Math.min(cap,Math.max(48,ta.scrollHeight))+'px';
+ ta.style.overflowY=ta.scrollHeight>cap?'auto':'hidden';}
 $('#sendBtn').onclick=()=>sendText();
-$('#msgText').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendText();}});
+$('#msgText').addEventListener('keydown',e=>{
+ const act=enterAction(e.key,e.shiftKey,e.ctrlKey,e.metaKey,e.isComposing);
+ if(act==='send'){e.preventDefault();sendText();}});
+$('#msgText').addEventListener('focus',fitComposer);
+$('#msgText').addEventListener('blur',()=>setTimeout(fitComposer,80));
+// تصفح الشات يعيد مكان الكتابة لوضعه الحالي
+$('#msgs').addEventListener('pointerdown',()=>{
+ const ta=$('#msgText');
+ if(ta&&document.activeElement===ta&&!ta.value.trim())ta.blur();
+ fitComposer();});
 let typingAt=0;$('#msgText').addEventListener('input',()=>{const n=Date.now();
+ fitComposer();
  if(activeChat)saveDraft(activeChat,$('#msgText').value);
  if(activeChat&&n-typingAt>3000){typingAt=n;api('typing',{chatId:activeChat}).catch(()=>{});}});
 $('#scheduleBtn').onclick=()=>{
@@ -2533,34 +2901,126 @@ function readAudiencePicker(){
  const ids=$$('.storyAudUser:checked').map(x=>x.value);
  return normalizeStoryAudienceClient({mode,userIds:ids},
   (state.friends||[]).map(u=>u.id));}
+let storyKindSel='image',storyBgSel=STORY_BGS_CLIENT[0];
+window.setStoryKind=kind=>{
+ storyKindSel=kind;
+ $$('.storyKindRow button').forEach(b=>
+  b.classList.toggle('on',b.dataset.kind===kind));
+ $('#storyImageBox').classList.toggle('hidden',kind!=='image');
+ $('#storyVideoBox').classList.toggle('hidden',kind!=='video');
+ $('#storyBgBox').classList.toggle('hidden',kind!=='text');
+ $('#storyTextLbl').textContent=kind==='text'
+  ?'نص حالة الكتابة (يظهر بخط كبير)':'نص/تعليق الحالة (اختياري)';
+ storyPreviewRefresh();};
+window.setStoryBg=bg=>{storyBgSel=pickStoryBg(bg);
+ $$('#storyBgBox .swatch').forEach(b=>
+  b.classList.toggle('on',b.dataset.bg===storyBgSel));
+ storyPreviewRefresh();};
+function storyPreviewRefresh(){
+ const box=$('#storyPreview');if(!box)return;
+ if(storyKindSel==='text'){
+  box.innerHTML=`<div class="storyTextCard" style="background:${storyBgSel}">${
+   esc($('#storyText').value.trim()||'اكتب حالتك هنا')}</div>`;}
+ else if(storyKindSel==='video'&&window._storyVideoUrl){
+  box.innerHTML=`<video class="storyReel" src="${window._storyVideoUrl}"
+   controls playsinline></video>`;}
+ else if(storyKindSel==='image'&&window._storyImage){
+  box.innerHTML=`<img class="storyViewImg" src="${window._storyImage}">`;}
+ else box.innerHTML='';}
 window.addStoryModal=()=>{
  const def=(me&&me.storyAudienceDefault)||{mode:'all',userIds:[]};
+ storyKindSel='image';storyBgSel=STORY_BGS_CLIENT[0];
+ window._storyImage='';window._storyVideoFile=null;
+ if(window._storyVideoUrl)URL.revokeObjectURL(window._storyVideoUrl);
+ window._storyVideoUrl='';window._storyVideoDur=0;
  modal(`<h3>⭕ حالة مؤقتة</h3>
- <p class="muted">تختفي تلقائياً بعد <b>23 ساعة</b> بالضبط مع صورتها،
+ <p class="muted">تختفي تلقائياً بعد <b>23 ساعة</b> بالضبط،
  ويصل إشعار نشرها لمن تختارهم فقط.</p>
- <label>نص الحالة</label><textarea id="storyText" rows="3" maxlength="500" placeholder="ما الذي يدور في ذهنك؟"></textarea>
- <label>صورة (اختيارية، تُضغط تلقائياً)</label>
- <input type="file" id="storyImage" accept="image/*">
+ <div class="storyKindRow">
+  <button data-kind="image" class="on" onclick="setStoryKind('image')">🖼️ صورة</button>
+  <button data-kind="video" onclick="setStoryKind('video')">🎬 ريلز فيديو</button>
+  <button data-kind="text" onclick="setStoryKind('text')">✍️ كتابة</button></div>
+ <label id="storyTextLbl">نص/تعليق الحالة (اختياري)</label>
+ <textarea id="storyText" rows="3" maxlength="500"
+  placeholder="ما الذي يدور في ذهنك؟" oninput="storyPreviewRefresh()"></textarea>
+ <div id="storyImageBox"><label>صورة (تُضغط تلقائياً)</label>
+ <input type="file" id="storyImage" accept="image/*"></div>
+ <div id="storyVideoBox" class="hidden">
+  <label>مقطع ريلز قصير (حتى 60 ثانية و8 ميغابايت)</label>
+  <input type="file" id="storyVideo" accept="video/*">
+  <label>أو صوّره بالكاميرا الآن</label>
+  <input type="file" id="storyVideoCam" accept="video/*" capture="environment">
+ </div>
+ <div id="storyBgBox" class="hidden"><label>لون خلفية حالة الكتابة</label>
+  <div class="bgSwatches">${STORY_BGS_CLIENT.map((bg,i)=>
+   `<button class="swatch ${i===0?'on':''}" data-bg="${bg}"
+     style="background:${bg}" onclick="setStoryBg('${bg}')"
+     title="خلفية"></button>`).join('')}</div></div>
  <div id="storyPreview" style="margin-top:8px"></div>
  ${audiencePickerHtml(def)}
  <div class="row" style="margin-top:14px">
   <button onclick="postStory()">نشر الحالة</button>
   <button class="ghost" onclick="closeModal()">إلغاء</button></div>`);
  $('#storyImage').onchange=async e=>{const f=e.target.files[0];if(!f)return;
-  const url=await resizeImage(f,720);window._storyImage=url;
-  $('#storyPreview').innerHTML=`<img class="storyViewImg" src="${url}">`;};
- window._storyImage='';};
+  window._storyImage=await resizeImage(f,720);storyPreviewRefresh();};
+ const pickVideo=f=>{
+  if(!f)return;
+  if(f.size>MAX_FILE)return toast('مقطع الحالة يجب ألا يتجاوز 8 ميغابايت');
+  window._storyVideoFile=f;window._storyVideoDur=0;
+  if(window._storyVideoUrl)URL.revokeObjectURL(window._storyVideoUrl);
+  window._storyVideoUrl=URL.createObjectURL(f);
+  const probe=document.createElement('video');
+  probe.preload='metadata';probe.src=window._storyVideoUrl;
+  probe.onloadedmetadata=()=>{
+   window._storyVideoDur=probe.duration||0;
+   if(window._storyVideoDur>STORY_REEL_MAX_SEC)
+    toast('حالة الريلز بحد أقصى '+STORY_REEL_MAX_SEC+' ثانية');};
+  storyPreviewRefresh();};
+ $('#storyVideo').onchange=e=>pickVideo(e.target.files[0]);
+ $('#storyVideoCam').onchange=e=>pickVideo(e.target.files[0]);};
+// رفع ريلز الحالة مجزأً بنفس آلية الملفات وحد 8 ميغابايت
+async function uploadStoryVideo(file){
+ const buf=new Uint8Array(await file.arrayBuffer());
+ const CH=384*1024,chunks=[];
+ for(let i=0;i<buf.length;i+=CH){let str='';
+  const part=buf.subarray(i,i+CH);
+  for(let j=0;j<part.length;j+=8192)
+   str+=String.fromCharCode(...part.subarray(j,j+8192));
+  chunks.push(btoa(str));}
+ const expectedB64Len=chunks.reduce((a,c)=>a+c.length,0);
+ const init=await api('storyUploadInit',{name:file.name,
+  mime:file.type||'video/mp4',size:file.size,
+  totalChunks:chunks.length,expectedB64Len,
+  uploadKey:['story',file.name,file.size,file.lastModified||0].join('|')});
+ for(let i=0;i<chunks.length;i++){
+  setLoadingText('جارٍ رفع مقطع الريلز… '+
+   Math.round((i+1)/chunks.length*100)+'%');
+  await api('fileChunk',{uploadId:init.uploadId,index:i,
+   data:chunks[i],checksum:fnvClient(chunks[i])});}
+ const fin=await api('fileFinish',{uploadId:init.uploadId});
+ return fin.fileId;}
 window.postStory=async()=>{
  const text=$('#storyText').value.trim(),image=window._storyImage||'';
- if(!text&&!image)return toast('اكتب نصاً أو اختر صورة للحالة');
+ const v=validateStoryDraft({kind:storyKindSel,text,
+  hasImage:!!image,hasVideo:!!window._storyVideoFile,
+  size:window._storyVideoFile?window._storyVideoFile.size:0,
+  duration:window._storyVideoDur||0,bg:storyBgSel});
+ if(!v.ok)return toast(v.error);
  if(image.length>700000)return toast('صورة الحالة كبيرة، اختر صورة أصغر');
  const audience=readAudiencePicker();
- const v=validateStoryAudience(audience);
- if(!v.ok)return toast(v.error);
+ const va=validateStoryAudience(audience);
+ if(!va.ok)return toast(va.error);
  showLoading('جارٍ نشر الحالة…');
- try{await api('storyPost',{text,image,audience});
+ try{
+  let fileId='';
+  if(storyKindSel==='video')
+   fileId=await uploadStoryVideo(window._storyVideoFile);
+  await api('storyPost',{kind:storyKindSel,text,
+   image:storyKindSel==='image'?image:'',
+   bg:storyKindSel==='text'?storyBgSel:'',fileId,audience});
   if(me)me.storyAudienceDefault=audience;
-  window._storyImage='';closeModal();await sync();
+  window._storyImage='';window._storyVideoFile=null;
+  closeModal();await sync();
   toast('نُشرت حالتك لـ'+storyAudienceLabelAr(audience)+
    '، وأُشعروا بها، وتختفي بعد 23 ساعة');}
  catch(e){toast(e.message)}finally{hideLoading();}};
@@ -2588,23 +3048,62 @@ window.viewStory=async id=>{
  if(!story)return toast('انتهت هذه الحالة');
  const mine=story.owner===me.id;
  const u=story.user||findUser(story.owner)||{};
+ const kind=storyKindClient(story);
  if(!mine&&!story.seenByMe){
   story.seenByMe=true;api('storyView',{storyId:id}).catch(()=>{});renderStories();}
+ const viewers=storyViewersSorted(story.viewers);
  modal(`<div style="text-align:center">
   <div class="avatar ${mine||story.seenByMe?'':'storyRing'}" style="width:64px;height:64px;font-size:28px;margin:auto">${avatarHtml(u)}</div>
   <h3 style="margin:10px 0 2px">${esc(mine?'حالتي':(u.name||'صديق'))}</h3>
   <p class="muted">نُشرت ${new Date(story.created).toLocaleString('ar')} · ${storyRemainingAr(story)}</p>
-  ${story.image?`<img class="storyViewImg" src="${story.image}">`:''}
-  ${story.text?`<p style="font-size:19px;margin:14px 0">${esc(story.text)}</p>`:''}
-  ${mine?`<p class="muted">👁 شاهدها ${story.seenCount||0} من جمهورها ·
+  ${kind==='video'?`<div id="storyReelBox">
+    <video class="storyReel" id="storyReelVideo" controls playsinline
+     ${story.videoFile?'':'src=""'}></video>
+    <div class="row" style="margin-top:6px">
+     <button class="ghost" onclick="toggleStoryReelMute()">🔇 كتم/تشغيل الصوت</button>
+     <button class="ghost" onclick="storyReelFullscreen()">⛶ ملء الشاشة</button></div>
+    <p class="muted" id="storyReelState">جارٍ تجهيز مقطع الريلز…</p></div>`:''}
+  ${kind==='image'&&story.image?`<img class="storyViewImg" src="${story.image}">`:''}
+  ${kind==='text'?`<div class="storyTextCard"
+    style="background:${pickStoryBg(story.bg)}">${esc(story.text||'')}</div>`
+   :(story.text?`<p style="font-size:19px;margin:14px 0">${esc(story.text)}</p>`:'')}
+  ${mine?`<p class="muted">👁 شاهدها ${viewers.length} من جمهورها ·
     الجمهور: ${storyAudienceLabelAr(story.audience)}</p>
-   <button class="ghost" style="width:100%;margin-bottom:8px"
+   <div style="text-align:right;max-height:30dvh;overflow:auto">
+   <b>من شاهدوا حالتك:</b>
+   ${viewers.length?viewers.map(v=>`<div class="viewerRow">
+     <div class="avatar">${v.avatar?`<img src="${v.avatar}">`:'👤'}</div>
+     <div class="grow"><b>${esc(v.name)}</b>
+     <div class="muted">${v.seenAt
+       ?'شاهدها '+new Date(v.seenAt).toLocaleString('ar')
+       :'شاهدها'}</div></div></div>`).join('')
+    :'<p class="muted">لم يشاهدها أحد بعد</p>'}</div>
+   <button class="ghost" style="width:100%;margin:8px 0"
     onclick="editStoryAudience('${story.id}')">🎯 تعديل جمهور الحالة</button>
    <button class="danger" style="width:100%" onclick="deleteStory('${story.id}')">🗑 حذف حالتي الآن</button>`
   :`<div class="row"><button onclick="openDirect('${story.owner}')">💬 مراسلة</button>
     <button class="ghost" onclick="showUserProfile('${story.owner}')">الملف الشخصي</button></div>`}
   <button class="ghost" style="width:100%;margin-top:8px" onclick="closeModal()">إغلاق</button>
- </div>`);};
+ </div>`);
+ if(kind==='video'&&story.videoFile){
+  try{
+   const entry=await fetchMedia(story.videoFile.id,
+    story.videoFile.name,story.videoFile.mime,'file');
+   const vid=$('#storyReelVideo'),st=$('#storyReelState');
+   if(vid){vid.src=entry.url;
+    vid.play().catch(()=>{vid.muted=true;vid.play().catch(()=>{});});
+    if(st)st.textContent='🎬 حالة ريلز — شريط التقدم أسفل المقطع';}
+  }catch(e){const st=$('#storyReelState');
+   if(st)st.textContent='تعذر تجهيز مقطع الريلز، أعد فتح الحالة.';}}};
+window.toggleStoryReelMute=()=>{
+ const vid=$('#storyReelVideo');if(!vid)return;
+ vid.muted=!vid.muted;if(!vid.muted)vid.play().catch(()=>{});
+ toast(vid.muted?'كُتم صوت الريلز':'يعمل صوت الريلز');};
+window.storyReelFullscreen=()=>{
+ const vid=$('#storyReelVideo');if(!vid)return;
+ try{if(vid.requestFullscreen)vid.requestFullscreen();
+  else if(vid.webkitEnterFullscreen)vid.webkitEnterFullscreen();}
+ catch(e){}};
 window.deleteStory=async id=>{
  if(!confirm('حذف حالتك المؤقتة الآن؟'))return;
  try{await api('storyDelete',{storyId:id});closeModal();await sync();
@@ -2676,6 +3175,27 @@ $('#profileBtn').onclick=()=>{
  <p class="muted">يُفحص التحديث تلقائياً عند فتح البرنامج على الجوال والكمبيوتر.</p>
 
  <div class="sect"><h4>🎨 المظهر والسمات</h4>
+ <label>شكل الشات</label>
+ <div class="row" id="chatStyleRow">
+  <div class="styleCard ${pickChatStyle(tp.chatStyle)==='birds'?'on':''}"
+   data-style="birds" onclick="setChatStyle('birds')">
+   <div style="background:#e8ecea;border-radius:10px;padding:10px">
+    <div style="background:#14532d;color:#fff;border-radius:14px;
+     padding:5px 9px;margin:3px auto 3px 0;width:65%;text-align:right">مرحباً 🕊️</div>
+    <div style="background:#fff;color:#17352a;border-radius:14px;
+     padding:5px 9px;margin:3px 0 3px auto;width:65%;text-align:right">أهلاً بك</div></div>
+   <b>الأساسي</b><div class="muted">طيور خضراء</div></div>
+  <div class="styleCard ${pickChatStyle(tp.chatStyle)==='classic'?'on':''}"
+   data-style="classic" onclick="setChatStyle('classic')">
+   <div style="background:var(--panel);border-radius:10px;padding:10px">
+    <div style="background:var(--mine);border-radius:12px;
+     padding:5px 9px;margin:3px auto 3px 0;width:65%;text-align:right">مرحباً</div>
+    <div style="background:var(--panel2);border-radius:12px;
+     padding:5px 9px;margin:3px 0 3px auto;width:65%;text-align:right">أهلاً بك</div></div>
+   <b>الحالي</b><div class="muted">كلاسيكي</div></div>
+ </div>
+ <p class="muted">الوارد يميناً والصادر يساراً في كلا الشكلين،
+ ويُحفظ اختيارك على هذا الجهاز ويُطبق فوراً.</p>
  <label>الوضع</label><select id="themeMode">
   ${[['system','حسب النظام'],['dark','داكن'],['light','فاتح']]
    .map(([v,l])=>`<option value="${v}" ${(tp.mode||'system')===v?'selected':''}>${l}</option>`).join('')}
@@ -2787,6 +3307,7 @@ $('#profileBtn').onclick=()=>{
  <p class="muted">النقل مشفّر HTTPS. التشفير الطرفي الكامل (E2EE) غير مدّعى في هذا الإصدار.</p>`);
  const saveTheme=()=>{const pref={mode:$('#themeMode').value,
    accent:loadThemePref().accent||'green',bg:$('#themeBg').value,
+   chatStyle:pickChatStyle(loadThemePref().chatStyle),
    font:Number($('#themeFont').value)};
   localStorage.setItem('sparkTheme',JSON.stringify(pref));applyTheme();};
  $('#themeMode').onchange=saveTheme;$('#themeBg').onchange=saveTheme;
@@ -2815,6 +3336,13 @@ $('#profileBtn').onclick=()=>{
  $('#avatarInput').onchange=async e=>{const f=e.target.files[0];if(!f)return;
   const url=await resizeImage(f,256);try{await api('updateProfile',{avatar:url});await sync();$('#profileBtn').click();}catch(err){toast(err.message)}};
 };
+window.setChatStyle=id=>{const pref=loadThemePref();
+ pref.chatStyle=pickChatStyle(id);
+ localStorage.setItem('sparkTheme',JSON.stringify(pref));applyTheme();
+ $$('#chatStyleRow .styleCard').forEach(el=>
+  el.classList.toggle('on',el.dataset.style===pref.chatStyle));
+ toast('طُبّق شكل الشات: '+
+  (pref.chatStyle==='birds'?'الأساسي — طيور خضراء':'الحالي — كلاسيكي'));};
 window.setAccent=id=>{const pref=loadThemePref();pref.accent=id;
  localStorage.setItem('sparkTheme',JSON.stringify(pref));applyTheme();
  $$('.swatch').forEach((el,i)=>el.classList.toggle('on',ACCENTS[i].id===id));};
@@ -3307,7 +3835,10 @@ function callSmEv(ev){const r=callSmTransition(callSm,ev);callSmSave();return r;
 function clearCallWakeSafe(){try{clearCallWake();}catch(e){}}
 const peers=new Map(),peerIceQueue={};
 let remoteStream=null,remoteLevelRaf=null,remoteWatchTimer=null,remoteAnalyser=null;
-const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]};
+const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},
+ {urls:'stun:stun1.l.google.com:19302'}],
+ iceCandidatePoolSize:4,bundlePolicy:'max-bundle',
+ rtcpMuxPolicy:'require'};
 // تجميع مرشحي ICE: نافذة 180ms أو 8 مرشحين في طلب كتابة واحد،
 // بدل طلب بقفل وحفظ قاعدة كامل لكل مرشح يزاحم إشارات القبول.
 const iceBatches=new Map();
@@ -3318,7 +3849,9 @@ function queueIce(callId,toUserId,candidate){
  if(!b){b={callId,toUserId:toUserId||'',items:[],timer:null,started:Date.now()};
   iceBatches.set(key,b);}
  b.items.push({type:'ice',data:candidate,toUserId:toUserId||undefined});
- if(iceBatchDecision(b.items.length,Date.now()-b.started)==='flush')
+ // أول مرشح يخرج فوراً فيبدأ الاتصال دون انتظار نافذة التجميع
+ if(b.items.length===1&&!b.flushedOnce){b.flushedOnce=true;flushIce(key);}
+ else if(iceBatchDecision(b.items.length,Date.now()-b.started)==='flush')
   flushIce(key);
  else if(!b.timer)b.timer=setTimeout(()=>flushIce(key),ICE_BATCH_MS);}
 function flushIce(key){
@@ -3500,6 +4033,25 @@ function androidCallAudio(on){
 // طلب الوسائط يبدأ فوراً داخل معالج لمسة المستخدم نفسه: في Safari
 // أي خطوة وسيطة قبل getUserMedia قد تُفقد سياق اللمسة فيُرفض الإذن
 // دون ظهور طلب. لذلك تُستدعى primeCallMedia أول سطر في معالج الضغط.
+// تهيئة مسبقة (v1.8.0): عند فتح محادثة نُبقي اتصال الخادم حياً
+// ونجمع مرشحي ICE تجريبياً فيُختصر زمن بدء المكالمة والرنين.
+let callWarmAt=0;
+function warmCallStack(){
+ const now=Date.now();if(now-callWarmAt<30000)return;callWarmAt=now;
+ try{
+  const u=new URL(server);
+  if(!document.querySelector('link[data-spark-preconnect]')){
+   const l=document.createElement('link');
+   l.rel='preconnect';l.href=u.origin;l.dataset.sparkPreconnect='1';
+   document.head.appendChild(l);}
+ }catch(e){}
+ try{
+  if(typeof RTCPeerConnection==='undefined')return;
+  const warm=new RTCPeerConnection(ICE);
+  warm.createDataChannel('warm');
+  warm.createOffer().then(o=>warm.setLocalDescription(o)).catch(()=>{});
+  setTimeout(()=>{try{warm.close();}catch(e){}},4000);
+ }catch(e){}}
 function primeCallMedia(video){
  const devPrefs=loadDevicePrefs();
  return acquireMedia(c=>navigator.mediaDevices.getUserMedia(c),video,facing,
