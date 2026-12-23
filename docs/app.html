@@ -395,7 +395,7 @@ html[data-chat-style="birds"] #chatView .topbar .iconbtn{color:#14532d}
 </div>
 <script>
 'use strict';
-const VERSION='1.8.7', MAX_FILE=8*1024*1024;
+const VERSION='1.9.0', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -1295,7 +1295,7 @@ function glareVideoDecision(existingVideo,myVideo){
 // بالمعرف والتسلسل، والعداد يبدأ مرة واحدة فقط.
 const CALL_STATES=['idle','calling','ringing','connecting','in-call','ended'];
 function createCallMachine(){
- return {state:'idle',callId:null,peerId:null,answeredAt:0,seq:0,seqCallId:null,
+ return {state:'idle',callId:null,peerId:null,answeredAt:0,seq:0,
   endedIds:[],seenSignals:[]};}
 function callSmEnded(m,id){return !!id&&m.endedIds.includes(id);}
 // قرار مكالمة واردة: ring فقط من idle؛ نفس المكالمة أو نفس الطرف
@@ -1367,13 +1367,8 @@ function callSmSignalDecision(m,sig,waitingId){
  if(m.callId&&sig.callId!==m.callId&&sig.callId!==waitingId)
   return 'ignore-other-call';
  if(typeof sig.seq==='number'&&sig.seq&&m.callId===sig.callId){
-  // seq يبدأ من الصفر في كل مكالمة على الخادم، فلا يقارن بمكالمة سابقة
-  if(m.seqCallId!==sig.callId){m.seqCallId=sig.callId;m.seq=0;}
-  // إشارات حاسمة قد تصل بعد ICE أعلى تسلسلاً، فلا تُسقط أبداً بسبب seq
-  var critical=['answer','reoffer','reanswer','end','glare','linkRetry']
-    .includes(sig.type);
-  if(sig.seq<=m.seq&&!critical)return 'ignore-stale-seq';
-  if(sig.seq>m.seq)m.seq=sig.seq;}
+  if(sig.seq<=m.seq)return 'ignore-stale-seq';
+  m.seq=sig.seq;}
  if(sig.id){m.seenSignals.push(sig.id);
   if(m.seenSignals.length>300)m.seenSignals.shift();}
  return 'handle';}
@@ -1666,6 +1661,8 @@ function signalPollPeriodMs(o){
  // v1.8.0 أقصى تسريع: دورة استطلاع أقصر أثناء الرنين/المكالمة
  // والنشاط، مع بقاء التراجع الأسي عند الأخطاء حماية للحصص.
  if(o.errors>0)return Math.min(8000,500*Math.pow(2,Math.min(4,o.errors)));
+ if(o.fbConnected&&!(o.inCall||o.ringing))return o.visible?15000:30000;
+ if(o.fbConnected&&(o.inCall||o.ringing))return 5000;
  if(o.inCall||o.ringing)return 250;
  if(!o.visible)return 1500;
  if((o.idleMs||0)>120000)return 1200;
@@ -1723,6 +1720,47 @@ function callLatencyModel(){
   acceptV18AvgMs:150+(write-saveTail)+discover18,
   iceWaitBefore18Ms:iceWait17,iceWaitV18Ms:iceWait18};}
 // SPEED-LOGIC-END
+
+// FIREBASE-LOGIC-START
+// v1.9.0: استماع لحظي لصندوق إشاراتي وحدي في Firebase RTDB عبر
+// SSE، برمز ID token قصير يصدره الخادم بعد مصادقة جلستي. لا سرّ في
+// العميل. إن تعذر Firebase بأي شكل رجع الاستطلاع الحالي فوراً،
+// وتبقى مزامنة/استطلاع أمان بطيئان حتى مع اتصال Firebase حي.
+function fbInboxUrl(databaseURL,uid,idToken){
+ if(!databaseURL||!uid||!idToken)return '';
+ return String(databaseURL).replace(/\/$/,'')+'/spark/inbox/'
+  +encodeURIComponent(uid)+'.json?auth='+encodeURIComponent(idToken);}
+function fbEntriesFromEvent(ev){
+ // أحداث RTDB: put/patch بحمولة {path,data}؛ البيانات خريطة
+ // معرف->إدخال أو إدخال مفرد عند مسار فرعي.
+ if(!ev||(ev.event!=='put'&&ev.event!=='patch'))return [];
+ let d=ev.data&&ev.data.data;
+ if(!d||typeof d!=='object')return [];
+ if(d.id&&d.kind)return [d];
+ return Object.keys(d).map(k=>d[k])
+  .filter(x=>x&&typeof x==='object'&&x.id&&x.kind)
+  .sort((a,b)=>(a.t||0)-(b.t||0));}
+function fbRetryDelayMs(errors){
+ return Math.min(60000,2000*Math.pow(2,Math.min(5,Math.max(0,errors||0))));}
+function fbTokenRefreshAtMs(expiresInSec,nowMs){
+ const ttl=Math.max(60,Number(expiresInSec)||3600);
+ return (Number(nowMs)||0)+Math.max(30000,(ttl-300)*1000);}
+// نموذج زمن معلن الافتراضات (محاكاة لا قياس جهاز): قبل = استطلاع
+// v1.8.6 (دورة 500ms نشطاً وطلب Apps Script نحو 380ms بعد كتابة
+// خادم نحو 1500ms قبل الحفظ)، بعد = كتابة RTDB نحو 250ms وبث SSE
+// نحو 150ms بعد نفس كتابة الخادم، بلا انتظار دورة استطلاع.
+function firebaseLatencyModel(){
+ const serverWrite=1500,pollPeriod=500,pollDur=380;
+ const fbWrite=250,ssePush=150;
+ return {assumptions:{serverWriteMs:serverWrite,pollPeriodMs:pollPeriod,
+   pollDurMs:pollDur,fbWriteMs:fbWrite,ssePushMs:ssePush},
+  messageBeforeAvgMs:serverWrite+pollPeriod/2+pollDur,
+  messageAfterAvgMs:serverWrite+fbWrite+ssePush,
+  callSignalBeforeAvgMs:serverWrite+pollPeriod/2+pollDur,
+  callSignalAfterAvgMs:serverWrite+fbWrite+ssePush,
+  savingAvgMs:(pollPeriod/2+pollDur)-(fbWrite+ssePush)};}
+// FIREBASE-LOGIC-END
+
 
 // NOTIFY-LOGIC-START
 // إشعارات v1.6.0: صوت عالٍ واضح عند وصول رسالة، إشعار نشر حالة
@@ -2128,12 +2166,12 @@ function enterApp(){hideSplash();$('#auth').classList.add('hidden');$('#app').cl
  // المزامنة الكاملة أخف الآن: الإشارات والمكالمات والتنبيهات تصل
  // باستطلاع خفيف، وتنبيه الاستيقاظ يطلق مزامنة فورية عند رسالة.
  clearInterval(pollTimer);pollTimer=setInterval(sync,4000);
- startSignalPoll();checkUpdate();updateUnreadBadge();
+ startSignalPoll();startFirebase();checkUpdate();updateUnreadBadge();
  if(!window._wakeListeners){
   window._wakeListeners=true;
   // تنشيط فوري عند عودة الصفحة/النافذة/الشبكة: لا انتظار دورة خمول
   const wakeNow=()=>{lastActivityAt=Date.now();
-   if(token){startSignalPoll();sync();}};
+   if(token){startSignalPoll();startFirebase();sync();}};
   document.addEventListener('visibilitychange',()=>{
    if(document.visibilityState!=='hidden'){
     wakeNow();
@@ -2172,6 +2210,78 @@ async function sync(){
  // فشل عابر (شبكة/انشغال): الجلسة باقية والمزامنة التالية تعيد المحاولة
  finally{syncing=false;}
 }
+
+// ---- Firebase لحظي (v1.9.0): SSE لصندوقي فقط + رجوع للاستطلاع ----
+let fbConnected=false,fbSource=null,fbErrors=0,fbRetryTimer=null,
+ fbRefreshTimer=null,fbIdToken='',fbRefreshToken='',fbUid='';
+function fbClose(){
+ if(fbSource){try{fbSource.close();}catch(e){}fbSource=null;}
+ fbConnected=false;clearTimeout(fbRefreshTimer);}
+function fbScheduleRetry(){
+ clearTimeout(fbRetryTimer);
+ fbRetryTimer=setTimeout(()=>{if(token)startFirebase();},
+  fbRetryDelayMs(fbErrors));}
+async function fbExchange(customToken,apiKey){
+ const r=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key='
+  +encodeURIComponent(apiKey),{method:'POST',
+  headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({token:customToken,returnSecureToken:true})});
+ if(!r.ok)throw new Error('fb-auth');
+ const j=await r.json();
+ fbIdToken=j.idToken||'';fbRefreshToken=j.refreshToken||'';
+ return j;}
+async function fbRefresh(apiKey){
+ const r=await fetch('https://securetoken.googleapis.com/v1/token?key='
+  +encodeURIComponent(apiKey),{method:'POST',
+  headers:{'Content-Type':'application/x-www-form-urlencoded'},
+  body:'grant_type=refresh_token&refresh_token='
+   +encodeURIComponent(fbRefreshToken)});
+ if(!r.ok)throw new Error('fb-refresh');
+ const j=await r.json();
+ fbIdToken=j.id_token||'';fbRefreshToken=j.refresh_token||fbRefreshToken;
+ return j;}
+function fbOpen(databaseURL,uid,apiKey,expiresIn){
+ fbClose();fbUid=uid;
+ const url=fbInboxUrl(databaseURL,uid,fbIdToken);
+ if(!url||typeof EventSource==='undefined')throw new Error('fb-url');
+ const es=new EventSource(url);fbSource=es;
+ es.onopen=()=>{fbConnected=true;fbErrors=0;startSignalPoll();};
+ const onEv=name=>ev=>{
+  try{const entries=fbEntriesFromEvent(
+   {event:name,data:JSON.parse(ev.data||'{}')});
+   if(entries.length){handleInboxEntries(entries);flushPendingEnds();}}
+  catch(e){}};
+ es.addEventListener('put',onEv('put'));
+ es.addEventListener('patch',onEv('patch'));
+ es.addEventListener('auth_revoked',()=>{fbFail();});
+ es.onerror=()=>{fbFail();};
+ clearTimeout(fbRefreshTimer);
+ fbRefreshTimer=setTimeout(async()=>{
+  try{const j=await fbRefresh(apiKey);
+   fbOpen(databaseURL,uid,apiKey,j.expires_in);}
+  catch(e){fbFail();}},
+  Math.max(30000,fbTokenRefreshAtMs(expiresIn,Date.now())-Date.now()));}
+function fbFail(){
+ // تعذر Firebase: إغلاق فوري واستطلاع حالي بكامل سرعته، ثم إعادة
+ // محاولة Firebase بتراجع أسي دون إزعاج المستخدم أو قطع البرنامج.
+ if(!fbSource&&!fbConnected&&fbErrors>0){fbScheduleRetry();return;}
+ fbClose();fbErrors++;startSignalPoll();fbScheduleRetry();}
+async function startFirebase(){
+ if(!token||fbSource)return;
+ try{
+  const j=await apiOnce('fbToken');
+  if(!j||!j.enabled||!j.customToken){
+   // غير مفعّل خادمياً بعد: الاستطلاع الحالي هو الطريق، ونعيد
+   // الفحص بعد دقائق ليلتقط التفعيل دون إعادة فتح البرنامج.
+   fbErrors=0;clearTimeout(fbRetryTimer);
+   fbRetryTimer=setTimeout(()=>{if(token)startFirebase();},300000);
+   return;}
+  const auth=await fbExchange(j.customToken,j.apiKey);
+  fbOpen(j.databaseURL,j.uid,j.apiKey,auth.expiresIn);
+ }catch(e){fbFail();}}
+function stopFirebase(){
+ clearTimeout(fbRetryTimer);fbClose();
+ fbIdToken='';fbRefreshToken='';fbUid='';fbErrors=0;}
 function startSignalPoll(){
  clearTimeout(signalPollTimer);
  const tick=async()=>{
@@ -2180,7 +2290,8 @@ function startSignalPoll(){
   let period=signalPollPeriodMs({inCall:!!(currentCall||ringingCall||
     pendingOutgoingTo),ringing:!!ringingCall,
     visible:document.visibilityState!=='hidden',
-    idleMs:Date.now()-lastActivityAt,errors:signalPollErrors});
+    idleMs:Date.now()-lastActivityAt,errors:signalPollErrors,
+    fbConnected:fbConnected});
   if(!signalPolling){
    signalPolling=true;
    try{
@@ -2195,7 +2306,8 @@ function startSignalPoll(){
    period=signalPollPeriodMs({inCall:!!(currentCall||ringingCall||
      pendingOutgoingTo),ringing:!!ringingCall,
      visible:document.visibilityState!=='hidden',
-     idleMs:Date.now()-lastActivityAt,errors:signalPollErrors});
+     idleMs:Date.now()-lastActivityAt,errors:signalPollErrors,
+    fbConnected:fbConnected});
   }
   signalPollTimer=setTimeout(tick,nextPollWaitMs(period,Date.now()-started));
  };
@@ -4321,11 +4433,11 @@ window.saveProfile=async()=>{try{await api('updateProfile',{name:$('#profName').
 window.logout=async()=>{
  if(!confirm('تسجيل الخروج؟ هذا هو الخروج الوحيد: سيتوقف البرنامج عن العمل في الخلفية والرنين على هذا الجهاز حتى تسجّل دخولك من جديد.'))return;
  try{await api('logout');}catch(e){}
- stopBackgroundPresence();
+ stopFirebase();stopBackgroundPresence();
  token='';savedRemember=null;await clearPersistedRemember();
  rememberClearDesktop();location.reload();};
 window.deleteAccount=async()=>{const p=prompt('حذف الحساب نهائياً. أدخل كلمة المرور للتأكيد:');if(!p)return;
- try{await api('deleteAccount',{password:p});stopBackgroundPresence();token='';savedRemember=null;
+ try{await api('deleteAccount',{password:p});stopFirebase();stopBackgroundPresence();token='';savedRemember=null;
   await clearPersistedRemember();rememberClearDesktop();location.reload();}
  catch(e){toast(e.message)}};
 // ---- خيارات المحادثة والبحث ----
