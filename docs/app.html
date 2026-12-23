@@ -245,7 +245,7 @@ a{color:var(--link)}.muted{color:var(--muted);font-size:13px}.hidden{display:non
 </div>
 <script>
 'use strict';
-const VERSION='1.5.3', MAX_FILE=8*1024*1024;
+const VERSION='1.6.0', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -927,7 +927,7 @@ function signalPollPeriodMs(o){
  o=o||{};
  if(o.errors>0)return Math.min(8000,900*Math.pow(2,Math.min(4,o.errors)));
  if(o.inCall||o.ringing)return 450;
- if(!o.visible)return 5000;
+ if(!o.visible)return 2500;
  if((o.idleMs||0)>120000)return 2000;
  if((o.idleMs||0)>30000)return 1400;
  return 900;}
@@ -942,7 +942,9 @@ function planInboxEntries(entries,seenIds){
   signals:fresh.filter(e=>e.kind==='signal').map(e=>e.signal),
   invites:fresh.filter(e=>e.kind==='invite').map(e=>e.call),
   callStates:fresh.filter(e=>e.kind==='callState').map(e=>e.call),
-  wake:fresh.some(e=>e.kind==='wake'),
+  messages:fresh.filter(e=>e.kind==='message').map(e=>e.message),
+  stories:fresh.filter(e=>e.kind==='story').map(e=>e.story),
+  wake:fresh.some(e=>e.kind==='wake'||e.kind==='message'||e.kind==='story'),
   maxT:fresh.reduce((m,e)=>Math.max(m,e.t||0),0)};}
 // تجميع مرشحي ICE: إرسال عند بلوغ العدد أو انقضاء النافذة القصيرة،
 // في طلب كتابة واحد بدل طلب لكل مرشح.
@@ -970,6 +972,90 @@ function callLatencyModel(){
   // قبول جديد: رد يُبنى ويُرسل بالتوازي مع تجهيز الوسائط
   acceptNewAvgMs:200+(write-saveTail)+discoverNew};}
 // SPEED-LOGIC-END
+
+// NOTIFY-LOGIC-START
+// إشعارات v1.6.0: صوت عالٍ واضح عند وصول رسالة، إشعار نشر حالة
+// مرة واحدة، جمهور حالة مخصص، وتنشيط من الخمول عند مكالمة واردة.
+// المتصفح قد يحجب الصوت قبل أول تفاعل، فيُفك قفله من أول لمسة.
+const NOTIF_SOUNDS=[
+ {id:'loud',name:'🔊 عالٍ واضح (افتراضي)',vol:.85,
+  notes:[[988,.16,0],[1319,.16,.14],[1568,.28,.28],[1319,.16,.52],[1760,.34,.66]]},
+ {id:'spark',name:'⚡ شرارة سريعة',vol:.7,
+  notes:[[1568,.1,0],[2093,.12,.09],[2637,.22,.18]]},
+ {id:'bell',name:'🔔 جرس',vol:.65,
+  notes:[[1047,.35,0],[1047,.35,.42]]},
+ {id:'soft',name:'🎵 هادئ',vol:.3,
+  notes:[[659,.22,0],[880,.3,.2]]},
+ {id:'none',name:'🔇 بلا صوت',vol:0,notes:[]}];
+function pickNotifSound(id){
+ return NOTIF_SOUNDS.find(x=>x.id===id)||NOTIF_SOUNDS[0];}
+function normalizeNotifPrefs(raw){
+ const r=(raw&&typeof raw==='object')?raw:{};
+ return {enabled:r.enabled!==false,
+  sound:pickNotifSound(r.sound).id,
+  volume:Math.max(0,Math.min(1,Number(r.volume==null?1:r.volume)||0)),
+  vibrate:r.vibrate!==false,system:r.system!==false,
+  story:r.story!==false,dnd:!!r.dnd};}
+// قرار إشعار رسالة: يحترم كتم المحادثة وعدم الإزعاج وإطفاء الإشعارات؛
+// وأنت تنظر للمحادثة نفسها لا صوت عالياً فوق رأسك.
+function messageNotifyDecision(o){
+ o=o||{};const prefs=normalizeNotifPrefs(o.prefs);
+ const none={sound:false,system:false,vibrate:false,badge:true};
+ if(o.isOwn||o.chatMuted||!prefs.enabled||prefs.dnd)return none;
+ if(o.isActiveChat&&o.visible&&o.focused)return none;
+ return {sound:pickNotifSound(prefs.sound).id!=='none'&&prefs.volume>0,
+  system:prefs.system&&(!o.visible||!o.focused||!o.isActiveChat),
+  vibrate:prefs.vibrate,badge:true};}
+function storyNotifyDecision(o){
+ o=o||{};const prefs=normalizeNotifPrefs(o.prefs);
+ if(o.isOwn||!prefs.enabled||prefs.dnd||!prefs.story)
+  return {sound:false,system:false,vibrate:false};
+ return {sound:pickNotifSound(prefs.sound).id!=='none'&&prefs.volume>0,
+  system:prefs.system,vibrate:prefs.vibrate};}
+// إشعار حالة مرة واحدة لكل حالة على هذا الجهاز، ولو وصلت بالمزامنة
+// وبالصندوق معاً أو أعيد فتح التطبيق.
+function freshStoryNotices(stories,notifiedIds,myId,now,maxAgeMs){
+ const seen=new Set(notifiedIds||[]),out=[];
+ (stories||[]).forEach(x=>{
+  if(!x||!x.id||x.owner===myId||seen.has(x.id))return;
+  if(maxAgeMs&&now&&(now-(x.created||0)>maxAgeMs))return;
+  seen.add(x.id);out.push(x);});
+ return {fresh:out,notifiedIds:[...seen].slice(-200)};}
+// جمهور الحالة: كل الأصدقاء / أشخاص محددون / الكل عدا مستثنين.
+function normalizeStoryAudienceClient(raw,friendIds){
+ const mode=['all','only','except'].includes(raw&&raw.mode)?raw.mode:'all';
+ const friends=new Set(friendIds||[]),ids=[];
+ ((raw&&raw.userIds)||[]).forEach(id=>{
+  if(friends.has(id)&&!ids.includes(id))ids.push(id);});
+ return {mode,userIds:mode==='all'?[]:ids};}
+function validateStoryAudience(aud){
+ if(aud&&aud.mode==='only'&&!(aud.userIds||[]).length)
+  return {ok:false,error:'اختر شخصاً واحداً على الأقل ليرى حالتك، أو اختر كل الأصدقاء'};
+ return {ok:true};}
+function storyAudienceLabelAr(aud){
+ if(!aud||aud.mode==='all')return '👥 كل الأصدقاء';
+ if(aud.mode==='only')
+  return '🎯 أشخاص محددون ('+(aud.userIds||[]).length+')';
+ return '🚫 الكل عدا مستثنين ('+(aud.userIds||[]).length+')';}
+function storyAudienceAllowsClient(aud,viewerId){
+ if(!aud||aud.mode==='all')return true;
+ if(aud.mode==='only')return (aud.userIds||[]).includes(viewerId);
+ if(aud.mode==='except')return !(aud.userIds||[]).includes(viewerId);
+ return true;}
+// تنشيط من الخمول عند مكالمة واردة: ما يفعله كل منصة بصدق.
+function incomingWakePlan(o){
+ o=o||{};
+ return {ring:true,vibrate:true,
+  systemNotification:!!o.hidden,
+  focusDesktop:!!o.electron,
+  androidFullScreen:!!o.android,
+  wakeLock:true,
+  // آيفون ويب لا يوقظ صفحة مغلقة تماماً بلا إشعارات دفع
+  closedPageWake:false};}
+function unreadBadgeText(n){
+ n=Math.max(0,Number(n)||0);
+ return n?(n>99?'99+':String(n)):'';}
+// NOTIFY-LOGIC-END
 function fitViewport(){
  const h=pickViewportHeight(window.visualViewport?visualViewport.height:0,
   window.innerHeight);
@@ -1193,7 +1279,17 @@ function enterApp(){$('#auth').classList.add('hidden');$('#app').classList.remov
  // المزامنة الكاملة أخف الآن: الإشارات والمكالمات والتنبيهات تصل
  // باستطلاع خفيف، وتنبيه الاستيقاظ يطلق مزامنة فورية عند رسالة.
  clearInterval(pollTimer);pollTimer=setInterval(sync,4000);
- startSignalPoll();checkUpdate();}
+ startSignalPoll();checkUpdate();updateUnreadBadge();
+ if(!window._wakeListeners){
+  window._wakeListeners=true;
+  // تنشيط فوري عند عودة الصفحة/النافذة/الشبكة: لا انتظار دورة خمول
+  const wakeNow=()=>{lastActivityAt=Date.now();
+   if(token){startSignalPoll();sync();}};
+  document.addEventListener('visibilitychange',()=>{
+   if(document.visibilityState!=='hidden')wakeNow();});
+  window.addEventListener('focus',wakeNow);
+  window.addEventListener('pageshow',wakeNow);
+  window.addEventListener('online',wakeNow);}}
 async function sync(){
  if(!token||syncing)return; syncing=true;
  try{const j=await api('sync',{sinceSignal,sinceMsg:lastSyncMsg,
@@ -1270,11 +1366,112 @@ function handleInboxEntries(entries){
   handleCalls({signals:plan.signals,
    incomingCalls:[...knownIncoming.values()],
    calls:[...knownCallStates.values()]});
+ plan.messages.forEach(m=>notifyMessageEvent(m));
+ plan.stories.forEach(x=>notifyStoryEvent(x));
  if(plan.wake)sync();}
-function beep(){try{audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();
- const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.frequency.value=880;
- g.gain.setValueAtTime(.12,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+.35);
- o.connect(g).connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+.36);}catch(e){}}
+// ---- إشعارات الرسائل والحالات (v1.6.0) ----
+function loadNotifPrefs(){
+ try{return normalizeNotifPrefs(
+  JSON.parse(localStorage.getItem('sparkNotifPrefs')||'{}'));}
+ catch(e){return normalizeNotifPrefs({});}}
+function saveNotifPrefs(prefs){
+ const p=normalizeNotifPrefs(prefs);
+ try{localStorage.setItem('sparkNotifPrefs',JSON.stringify(p));}catch(e){}
+ return p;}
+let notifiedMsgIds=new Set(),notifiedStoryIds=[];
+try{notifiedStoryIds=JSON.parse(
+ localStorage.getItem('sparkNotifiedStories')||'[]');}catch(e){}
+function persistNotifiedStories(){
+ try{localStorage.setItem('sparkNotifiedStories',
+  JSON.stringify(notifiedStoryIds.slice(-200)));}catch(e){}}
+// صوت إشعار عالٍ واضح عبر ضاغط ديناميكي حتى لا يتشوه عند الرفع.
+// المتصفح قد يحجب الصوت قبل أول تفاعل؛ unlockAudio عند أول لمسة.
+function playNotifSound(kind){
+ const prefs=loadNotifPrefs();
+ const snd=pickNotifSound(prefs.sound);
+ if(!snd.notes.length||prefs.volume<=0)return false;
+ try{
+  audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();
+  if(audioCtx.state==='suspended')audioCtx.resume();
+  const comp=audioCtx.createDynamicsCompressor();
+  comp.threshold.value=-18;comp.ratio.value=8;
+  comp.connect(audioCtx.destination);
+  const master=audioCtx.createGain();
+  // إشعار الحالة أخف من إشعار الرسالة
+  master.gain.value=snd.vol*prefs.volume*(kind==='story'?.45:1);
+  master.connect(comp);
+  const t0=audioCtx.currentTime+.02;
+  snd.notes.forEach(n=>{
+   const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+   o.type='triangle';o.frequency.value=n[0];
+   g.gain.setValueAtTime(.0001,t0+n[2]);
+   g.gain.exponentialRampToValueAtTime(1,t0+n[2]+.025);
+   g.gain.exponentialRampToValueAtTime(.0001,t0+n[2]+n[1]);
+   o.connect(g).connect(master);
+   o.start(t0+n[2]);o.stop(t0+n[2]+n[1]+.05);});
+  return true;
+ }catch(e){return false;}}
+function beep(){playNotifSound('message');}
+function systemNotify(title,body,tag,onClick){
+ // أندرويد: إشعار نظام أصلي بصوت واهتزاز
+ try{if(window.SparkAndroid&&window.SparkAndroid.notify){
+  window.SparkAndroid.notify(title,body,tag||'');return true;}}catch(e){}
+ try{
+  if('Notification' in window&&Notification.permission==='granted'){
+   const n=new Notification(title,{body,tag:tag||undefined,
+    renotify:!!tag,requireInteraction:false});
+   n.onclick=()=>{try{window.focus();}catch(e){}
+    if(onClick)onClick();n.close();};
+   return true;}
+ }catch(e){}
+ return false;}
+function updateUnreadBadge(){
+ if(!state||!me)return;
+ let total=0;
+ (state.chats||[]).forEach(c=>{
+  if(!(c.pref&&c.pref.mute))total+=unread(c);});
+ const txt=unreadBadgeText(total);
+ document.title=txt?'('+txt+') SparkChat':'SparkChat';
+ try{if(navigator.setAppBadge){
+  if(total)navigator.setAppBadge(total);
+  else if(navigator.clearAppBadge)navigator.clearAppBadge();}}catch(e){}
+ try{if(window.require){
+  window.require('electron').ipcRenderer.send('app:badge',total);}}catch(e){}
+ try{if(window.SparkAndroid&&window.SparkAndroid.setBadge)
+  window.SparkAndroid.setBadge(total);}catch(e){}}
+function notifyMessageEvent(m){
+ if(!m||!m.id||notifiedMsgIds.has(m.id))return;
+ notifiedMsgIds.add(m.id);
+ if(notifiedMsgIds.size>300)
+  notifiedMsgIds=new Set([...notifiedMsgIds].slice(-200));
+ const chat=state&&state.chats.find(c=>c.id===m.chatId);
+ const dec=messageNotifyDecision({prefs:loadNotifPrefs(),
+  chatMuted:!!(m.muted||(chat&&chat.pref&&chat.pref.mute)),
+  isOwn:!!(me&&m.from===me.id),
+  isActiveChat:m.chatId===activeChat,
+  visible:document.visibilityState!=='hidden',
+  focused:document.hasFocus?document.hasFocus():true});
+ if(dec.sound)playNotifSound('message');
+ if(dec.vibrate){try{navigator.vibrate&&
+  navigator.vibrate([140,60,140]);}catch(e){}}
+ if(dec.system)systemNotify(
+  'SparkChat — '+(m.chatName||m.fromName||'رسالة جديدة'),
+  (m.chatName?(m.fromName+': '):'')+(m.preview||'رسالة جديدة'),
+  'msg-'+m.chatId,()=>{if(m.chatId)openChat(m.chatId);});
+ updateUnreadBadge();}
+function notifyStoryEvent(x){
+ if(!x||!x.id)return;
+ const plan=freshStoryNotices([x],notifiedStoryIds,me&&me.id,Date.now(),0);
+ notifiedStoryIds=plan.notifiedIds;persistNotifiedStories();
+ if(!plan.fresh.length)return;
+ const dec=storyNotifyDecision({prefs:loadNotifPrefs(),
+  isOwn:!!(me&&x.owner===me.id)});
+ if(dec.sound)playNotifSound('story');
+ if(dec.vibrate){try{navigator.vibrate&&navigator.vibrate([70]);}catch(e){}}
+ if(dec.system)systemNotify('SparkChat — حالة جديدة',
+  'نشر '+(x.ownerName||'صديقك')+' حالة مؤقتة ⭕',
+  'story-'+x.id,()=>{sync().then(()=>viewStory(x.id));});
+ else toast('⭕ نشر '+(x.ownerName||'صديقك')+' حالة مؤقتة');}
 function cacheAvatars(st){const put=u=>{if(u&&u.avatar)
   avatarCache[u.id]={ver:u.avatarVer||0,avatar:u.avatar};};
  if(!st)return;put(st.me);(st.friends||[]).forEach(put);
@@ -1283,12 +1480,27 @@ function notifyNew(prev,j){if(!prev)return;
  const hide=me&&me.privacy&&me.privacy.hideNotifContent;
  j.chats.forEach(c=>{const old=prev.chats.find(x=>x.id===c.id);
   const oldIds=new Set(old?old.messages.map(m=>m.id):[]);
-  const fresh=c.messages.filter(m=>!oldIds.has(m.id)&&m.from!==me.id);
-  if(fresh.length&&c.id!==activeChat&&!(c.pref&&c.pref.mute)){beep();
+  // رسائل حديثة فقط: لا إشعار عالياً بسجل قديم وصل بعد انقطاع طويل،
+  // ولا تكرار لمن وصل إشعاره من صندوق الإشارات الفوري.
+  const fresh=c.messages.filter(m=>!oldIds.has(m.id)&&m.from!==me.id&&
+   !notifiedMsgIds.has(m.id)&&Date.now()-m.t<15*60000);
+  if(fresh.length){
    const m=fresh[fresh.length-1];
-   if('Notification' in window&&Notification.permission==='granted')
-     new Notification('SparkChat',{body:hide?'لديك رسالة جديدة':
-       (senderName(c,m)||'رسالة جديدة')+': '+(m.text||'📎 ملف')});}});}
+   notifyMessageEvent({id:m.id,chatId:c.id,from:m.from,
+    fromName:hide?'SparkChat':(senderName(c,m)||'رسالة جديدة'),
+    chatName:hide?'':(c.type==='group'?chatTitle(c):''),
+    preview:hide?'لديك رسالة جديدة':
+      (m.kind==='voice'?'🎤 رسالة صوتية':m.kind==='sticker'?'⚡ ملصق':
+       (m.text||'📎 '+(m.file?.name||'ملف'))),
+    kind:m.kind,t:m.t,muted:!!(c.pref&&c.pref.mute)});}});
+ // حالات جديدة وصلت بالمزامنة (فاتها الصندوق): إشعار مرة واحدة
+ const prevStoryIds=new Set((prev.stories||[]).map(x=>x.id));
+ (j.stories||[]).filter(x=>!prevStoryIds.has(x.id)).forEach(x=>{
+  const plan=freshStoryNotices([x],notifiedStoryIds,me.id,
+   Date.now(),15*60000);
+  if(plan.fresh.length)notifyStoryEvent(
+   {...x,ownerName:(x.user&&x.user.name)||'صديقك'});});
+ updateUnreadBadge();}
 function avatarHtml(u,size){if(u&&u.avatar)return `<img src="${u.avatar}">`;
  return esc((u&&u.name||'⚡').trim().charAt(0)||'⚡');}
 function chatTitle(c){if(c.type==='group')return c.name;
@@ -1341,6 +1553,7 @@ function renderSide(){
  renderStories();
  const req=state.requests.filter(r=>r.incoming).length;
  $('#reqBadge').innerHTML=req?`<span class="badge">${req}</span>`:'';
+ updateUnreadBadge();
  const q=$('#chatSearch').value.trim();
  let chats=[...state.chats].filter(c=>!q||chatTitle(c).includes(q));
  chats.sort((a,b)=>((b.pref.pin?1:0)-(a.pref.pin?1:0))||
@@ -2042,13 +2255,53 @@ window.showGroupProfile=chatId=>{
 window.myStoryTap=()=>{
  const mine=liveStories().find(x=>x.owner===me.id);
  if(mine)viewStory(mine.id);else addStoryModal();};
+function audiencePickerHtml(current){
+ const aud=normalizeStoryAudienceClient(current,
+  (state.friends||[]).map(u=>u.id));
+ const opt=(v,label)=>`<label style="display:flex;gap:8px;align-items:center">
+  <input type="radio" name="storyAudMode" value="${v}" style="width:auto"
+   ${aud.mode===v?'checked':''} onchange="storyAudModeChanged()"> ${label}</label>`;
+ return `<label>👁 من يرى هذه الحالة؟</label>
+ ${opt('all','👥 كل الأصدقاء')}
+ ${opt('only','🎯 أشخاص محددون فقط')}
+ ${opt('except','🚫 الكل عدا مستثنين')}
+ <div id="storyAudPeople" class="${aud.mode==='all'?'hidden':''}"
+  style="max-height:220px;overflow:auto;border:1px solid var(--border);
+  border-radius:12px;padding:6px 10px;margin-top:6px">
+  <input id="storyAudSearch" placeholder="🔎 بحث في الأصدقاء"
+   oninput="storyAudFilter(this.value)" style="margin:4px 0">
+  ${(state.friends||[]).map(u=>`<label class="listItem storyAudRow"
+    data-name="${esc(u.name)}">
+   <input type="checkbox" class="storyAudUser" value="${u.id}"
+    style="width:auto" ${aud.userIds.includes(u.id)?'checked':''}>
+   <div class="avatar">${avatarHtml(u)}</div><b>${esc(u.name)}</b></label>`).join('')
+   ||'<p class="muted">لا أصدقاء بعد</p>'}
+ </div>
+ <p class="muted">يُحفظ اختيارك افتراضياً لمرتك القادمة، ويُفرض على الخادم:
+ من ليس في الجمهور لا يرى الحالة ولا يصله إشعارها.</p>`;}
+window.storyAudModeChanged=()=>{
+ const mode=document.querySelector(
+  'input[name="storyAudMode"]:checked')?.value||'all';
+ $('#storyAudPeople')?.classList.toggle('hidden',mode==='all');};
+window.storyAudFilter=q=>{
+ $$('.storyAudRow').forEach(r=>{
+  r.style.display=!q||r.dataset.name.includes(q)?'':'none';});};
+function readAudiencePicker(){
+ const mode=document.querySelector(
+  'input[name="storyAudMode"]:checked')?.value||'all';
+ const ids=$$('.storyAudUser:checked').map(x=>x.value);
+ return normalizeStoryAudienceClient({mode,userIds:ids},
+  (state.friends||[]).map(u=>u.id));}
 window.addStoryModal=()=>{
+ const def=(me&&me.storyAudienceDefault)||{mode:'all',userIds:[]};
  modal(`<h3>⭕ حالة مؤقتة</h3>
- <p class="muted">يراها أصدقاؤك فقط، وتختفي تلقائياً بعد <b>23 ساعة</b> بالضبط مع صورتها.</p>
+ <p class="muted">تختفي تلقائياً بعد <b>23 ساعة</b> بالضبط مع صورتها،
+ ويصل إشعار نشرها لمن تختارهم فقط.</p>
  <label>نص الحالة</label><textarea id="storyText" rows="3" maxlength="500" placeholder="ما الذي يدور في ذهنك؟"></textarea>
  <label>صورة (اختيارية، تُضغط تلقائياً)</label>
  <input type="file" id="storyImage" accept="image/*">
  <div id="storyPreview" style="margin-top:8px"></div>
+ ${audiencePickerHtml(def)}
  <div class="row" style="margin-top:14px">
   <button onclick="postStory()">نشر الحالة</button>
   <button class="ghost" onclick="closeModal()">إلغاء</button></div>`);
@@ -2060,11 +2313,35 @@ window.postStory=async()=>{
  const text=$('#storyText').value.trim(),image=window._storyImage||'';
  if(!text&&!image)return toast('اكتب نصاً أو اختر صورة للحالة');
  if(image.length>700000)return toast('صورة الحالة كبيرة، اختر صورة أصغر');
+ const audience=readAudiencePicker();
+ const v=validateStoryAudience(audience);
+ if(!v.ok)return toast(v.error);
  showLoading('جارٍ نشر الحالة…');
- try{await api('storyPost',{text,image});
+ try{await api('storyPost',{text,image,audience});
+  if(me)me.storyAudienceDefault=audience;
   window._storyImage='';closeModal();await sync();
-  toast('نُشرت حالتك، تختفي بعد 23 ساعة');}
+  toast('نُشرت حالتك لـ'+storyAudienceLabelAr(audience)+
+   '، وأُشعروا بها، وتختفي بعد 23 ساعة');}
  catch(e){toast(e.message)}finally{hideLoading();}};
+window.editStoryAudience=id=>{
+ const story=liveStories().find(x=>x.id===id);
+ if(!story||story.owner!==me.id)return toast('انتهت هذه الحالة');
+ modal(`<h3>👁 جمهور حالتي</h3>
+ <p class="muted">${storyRemainingAr(story)} — تعديل الجمهور يسري فوراً:
+ من أخرجته لا تعود حالته تظهر له، ومن أضفته يصله إشعارها مرة واحدة.</p>
+ ${audiencePickerHtml(story.audience||{mode:'all',userIds:[]})}
+ <div class="row" style="margin-top:14px">
+  <button onclick="saveStoryAudience('${story.id}')">حفظ الجمهور</button>
+  <button class="ghost" onclick="viewStory('${story.id}')">رجوع</button></div>`);};
+window.saveStoryAudience=async id=>{
+ const audience=readAudiencePicker();
+ const v=validateStoryAudience(audience);
+ if(!v.ok)return toast(v.error);
+ try{await api('storyAudience',{storyId:id,audience});
+  if(me)me.storyAudienceDefault=audience;
+  await sync();toast('حُفظ جمهور الحالة: '+storyAudienceLabelAr(audience));
+  viewStory(id);}
+ catch(e){toast(e.message)}};
 window.viewStory=async id=>{
  const story=liveStories().find(x=>x.id===id);
  if(!story)return toast('انتهت هذه الحالة');
@@ -2078,7 +2355,10 @@ window.viewStory=async id=>{
   <p class="muted">نُشرت ${new Date(story.created).toLocaleString('ar')} · ${storyRemainingAr(story)}</p>
   ${story.image?`<img class="storyViewImg" src="${story.image}">`:''}
   ${story.text?`<p style="font-size:19px;margin:14px 0">${esc(story.text)}</p>`:''}
-  ${mine?`<p class="muted">👁 شاهدها ${story.seenCount||0} من أصدقائك</p>
+  ${mine?`<p class="muted">👁 شاهدها ${story.seenCount||0} من جمهورها ·
+    الجمهور: ${storyAudienceLabelAr(story.audience)}</p>
+   <button class="ghost" style="width:100%;margin-bottom:8px"
+    onclick="editStoryAudience('${story.id}')">🎯 تعديل جمهور الحالة</button>
    <button class="danger" style="width:100%" onclick="deleteStory('${story.id}')">🗑 حذف حالتي الآن</button>`
   :`<div class="row"><button onclick="openDirect('${story.owner}')">💬 مراسلة</button>
     <button class="ghost" onclick="showUserProfile('${story.owner}')">الملف الشخصي</button></div>`}
@@ -2141,6 +2421,7 @@ $('#profileBtn').onclick=()=>{
  const priv=me.privacy||{lastSeen:'everyone',readReceipts:true,avatar:'everyone',status:'everyone'};
  const tp=loadThemePref();
  const dev=loadDevicePrefs();
+ const np=loadNotifPrefs();
  modal(`<h3>⚙️ ملفي الشخصي والإعدادات</h3>
  <div style="text-align:center"><div class="avatar" style="width:84px;height:84px;font-size:38px;margin:auto">${avatarHtml(me)}</div>
  <button class="ghost" style="margin-top:8px" onclick="document.getElementById('avatarInput').click()">تغيير الصورة</button>
@@ -2181,6 +2462,33 @@ $('#profileBtn').onclick=()=>{
    <button class="ghost" onclick="unblockUser('${u.id}')">إلغاء الحظر</button></div>`).join(''):''}
  </div>
 
+
+ <div class="sect"><h4>🔔 الإشعارات والصوت العالي</h4>
+ <label style="display:flex;gap:8px"><input type="checkbox" id="notifEnabled" style="width:auto" ${np.enabled?'checked':''}>
+  إشعارات الرسائل والحالات</label>
+ <label>صوت إشعار الرسالة</label>
+ <div class="row"><select id="notifSound">${NOTIF_SOUNDS.map(x=>
+  `<option value="${x.id}" ${x.id===np.sound?'selected':''}>${x.name}</option>`).join('')}</select>
+ <button class="ghost" style="flex:none" onclick="previewNotifSound()">▶️ معاينة</button></div>
+ <label>مستوى صوت الإشعار: <span id="notifVolVal">${Math.round(np.volume*100)}%</span></label>
+ <input type="range" id="notifVolume" min="0" max="100" step="5"
+  value="${Math.round(np.volume*100)}" style="width:100%">
+ <label style="display:flex;gap:8px"><input type="checkbox" id="notifVibrate" style="width:auto" ${np.vibrate?'checked':''}>
+  اهتزاز الجوال عند الرسالة والمكالمة</label>
+ <label style="display:flex;gap:8px"><input type="checkbox" id="notifStory" style="width:auto" ${np.story?'checked':''}>
+  إشعارني بصوت خفيف عند نشر صديق حالة مؤقتة (مرة واحدة لكل حالة)</label>
+ <label style="display:flex;gap:8px"><input type="checkbox" id="notifDnd" style="width:auto" ${np.dnd?'checked':''}>
+  🌙 عدم الإزعاج: لا صوت ولا اهتزاز ولا إشعار نظام (تبقى الشارة والمكالمة الواردة ترن)</label>
+ <button class="ghost" style="width:100%" onclick="requestNotifPermission()">
+  🔔 السماح بإشعارات النظام على هذا الجهاز</button>
+ <p class="muted" id="notifPermState"></p>
+ <p class="muted">كتم محادثة بعينها من قائمتها يوقف صوتها وحدها.
+ المتصفح قد يحجب الصوت قبل أول لمسة في الصفحة، فيُفعَّل من أول تفاعل.
+ على آيفون ويب: إن أُغلقت الصفحة تماماً لا يستطيع البرنامج إيقاظها
+ بلا إشعارات دفع من آبل؛ أبقِ الاختصار مفتوحاً أو في الخلفية لتصلك
+ المكالمات والرسائل. في أندرويد وسطح المكتب ينشط البرنامج ويظهر عند
+ مكالمة واردة وهو خامل.</p>
+ </div>
  <div class="sect"><h4>📞 تجهيز المكالمات — الكاميرا والميكروفون</h4>
  <p class="muted">اضغط مرة واحدة لمنح الإذن وفحص الأجهزة، ثم اختر أجهزتك. تُحفظ على هذا الجهاز وتُستخدم في كل مكالمة.</p>
  <button style="width:100%" onclick="prepareDevices()">🎤📹 تجهيز المكالمات وفحص الأجهزة</button>
@@ -2224,6 +2532,15 @@ $('#profileBtn').onclick=()=>{
  $('#themeFont').onchange=saveTheme;
  $('#ringtoneSel').onchange=e=>{localStorage.setItem('sparkRingtone',e.target.value);
   toast('حُفظت نغمة الرنين');};
+ const saveNotif=()=>{saveNotifPrefs({enabled:$('#notifEnabled').checked,
+   sound:$('#notifSound').value,volume:Number($('#notifVolume').value)/100,
+   vibrate:$('#notifVibrate').checked,story:$('#notifStory').checked,
+   dnd:$('#notifDnd').checked,system:true});
+  $('#notifVolVal').textContent=$('#notifVolume').value+'%';};
+ ['notifEnabled','notifSound','notifVolume','notifVibrate','notifStory',
+  'notifDnd'].forEach(id=>{$('#'+id).onchange=saveNotif;
+   if(id==='notifVolume')$('#'+id).oninput=saveNotif;});
+ updateNotifPermState();
  $('#compressImg').onchange=e=>localStorage.setItem('sparkCompress',e.target.checked?'1':'0');
  ['micSel','camSel','spkSel'].forEach(id=>{
   $('#'+id).onchange=()=>{saveDevicePrefs();if(id!=='spkSel')prepareDevices(true);};});
@@ -2391,6 +2708,30 @@ function resizeImage(file,max){return new Promise((res,rej)=>{const img=new Imag
   const cv=document.createElement('canvas');cv.width=img.width*s;cv.height=img.height*s;
   cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);res(cv.toDataURL('image/jpeg',.82));};
  img.onerror=rej;img.src=URL.createObjectURL(file);});}
+function updateNotifPermState(){
+ const el=$('#notifPermState');if(!el)return;
+ if(window.SparkAndroid)el.textContent=
+  'أندرويد: إشعارات النظام الأصلية تعمل، والمكالمة الواردة تظهر بملء الشاشة حيث يسمح إذن النظام.';
+ else if(!('Notification' in window))el.textContent=
+  'هذا المتصفح لا يدعم إشعارات النظام؛ الصوت والشارة والاهتزاز تعمل داخل الصفحة.';
+ else el.textContent='إذن إشعارات النظام: '+
+  ({granted:'ممنوح ✅',denied:'مرفوض — فعّله من إعدادات المتصفح/الموقع',
+    default:'لم يُطلب بعد'}[Notification.permission]||Notification.permission);}
+window.requestNotifPermission=async()=>{
+ unlockAudio();
+ try{if(window.SparkAndroid&&window.SparkAndroid.requestNotifications)
+  window.SparkAndroid.requestNotifications();
+  else if('Notification' in window)
+   await Notification.requestPermission();}
+ catch(e){}
+ updateNotifPermState();
+ toast('حُفظت إعدادات الإشعارات على هذا الجهاز');};
+window.previewNotifSound=()=>{unlockAudio();
+ saveNotifPrefs({enabled:$('#notifEnabled').checked,
+  sound:$('#notifSound').value,volume:Number($('#notifVolume').value)/100,
+  vibrate:$('#notifVibrate').checked,story:$('#notifStory').checked,
+  dnd:false,system:true});
+ if(!playNotifSound('message'))toast('اختر صوتاً وارفع المستوى للمعاينة');};
 window.saveProfile=async()=>{try{await api('updateProfile',{name:$('#profName').value,
  status:$('#profStatus').value,
  privacy:{lastSeen:$('#privSeen').value,avatar:$('#privAvatar').value,
@@ -3323,7 +3664,39 @@ window.addParticipant=async userId=>{
   }
   sync();
  }catch(e){toast(e.message);sync();}};
-let ringingCall=null;
+let ringingCall=null,callWakeNotif=null,wakeLockObj=null;
+function wakeForIncomingCall(inc){
+ const plan=incomingWakePlan({
+  hidden:document.visibilityState==='hidden',
+  electron:!!window.require,
+  android:!!window.SparkAndroid});
+ // سطح مكتب: إظهار النافذة وتركيزها ووميض شريط المهام
+ try{if(plan.focusDesktop)
+  window.require('electron').ipcRenderer.send('app:wakeCall');}catch(e){}
+ // أندرويد: إشعار مكالمة واردة أصلي بملء الشاشة حيث يسمح الإذن
+ try{if(plan.androidFullScreen&&window.SparkAndroid.incomingCall)
+  window.SparkAndroid.incomingCall(
+   inc.from?inc.from.name:'متصل',!!inc.video);}catch(e){}
+ // ويب/آيفون والصفحة مخفية: إشعار نظام ثابت حتى الرد/الانتهاء
+ try{if(plan.systemNotification&&'Notification' in window&&
+   Notification.permission==='granted'){
+  if(callWakeNotif)callWakeNotif.close();
+  callWakeNotif=new Notification('SparkChat — مكالمة واردة 📞',
+   {body:(inc.from?inc.from.name:'متصل')+
+     (inc.video?' يتصل بك فيديو':' يتصل بك صوتاً'),
+    tag:'spark-call-'+inc.id,renotify:true,requireInteraction:true});
+  callWakeNotif.onclick=()=>{try{window.focus();}catch(e){}};}}catch(e){}
+ try{if(plan.wakeLock&&navigator.wakeLock)
+  navigator.wakeLock.request('screen')
+   .then(x=>{wakeLockObj=x;}).catch(()=>{});}catch(e){}
+ lastActivityAt=Date.now();}
+function clearCallWake(){
+ try{if(callWakeNotif){callWakeNotif.close();callWakeNotif=null;}}catch(e){}
+ try{if(wakeLockObj){wakeLockObj.release();wakeLockObj=null;}}catch(e){}
+ try{if(window.SparkAndroid&&window.SparkAndroid.cancelIncomingCall)
+  window.SparkAndroid.cancelIncomingCall();}catch(e){}
+ try{if(window.require)
+  window.require('electron').ipcRenderer.send('app:callWakeDone');}catch(e){}}
 function handleCalls(j){
  (j.signals||[]).filter(s=>{if(seenSignalIds.has(s.id))return false;seenSignalIds.add(s.id);return true;}).forEach(async s=>{
   if(s.type==='glare'&&s.callId===currentCall){
@@ -3386,10 +3759,10 @@ function handleCalls(j){
   ?null:incRaw;
  if(inc&&!ackedCalls.has(inc.id)){ackedCalls.add(inc.id);
   api('callAck',{callId:inc.id}).catch(()=>{});}
- if(!inc&&ringingCall&&!currentCall){ringingCall=null;stopRingtone();closeModal();toast('مكالمة فائتة');}
+ if(!inc&&ringingCall&&!currentCall){ringingCall=null;stopRingtone();clearCallWake();closeModal();toast('مكالمة فائتة');}
  if(inc&&currentCall&&inc.id!==currentCall&&waitingCallId!==inc.id){
   // مكالمة واردة أثناء مكالمة قائمة: ضم أو رفض أو إنهاء الحالية والرد
-  waitingCallId=inc.id;window._incoming=inc;beep();
+  waitingCallId=inc.id;window._incoming=inc;beep();wakeForIncomingCall(inc);
   try{if(navigator.vibrate)navigator.vibrate([200,100,200]);}catch(e){}
   modal(`<div style="text-align:center">
   <div class="callRing">${inc.from&&inc.from.avatar?`<img src="${inc.from.avatar}">`
@@ -3403,11 +3776,7 @@ function handleCalls(j){
  if(!inc&&waitingCallId){waitingCallId=null;closeModal();}
  if(inc&&!currentCall&&ringingCall!==inc.id){ringingCall=inc.id;startRingtone('incoming');
   try{if(navigator.vibrate)navigator.vibrate([250,120,250,120,250]);}catch(e){}
-  try{if(document.visibilityState==='hidden'&&'Notification' in window&&
-    Notification.permission==='granted')
-   new Notification('SparkChat — مكالمة واردة',
-    {body:(inc.from?inc.from.name:'متصل')+
-      (inc.video?' يتصل بك فيديو':' يتصل بك صوتاً')});}catch(e){}
+  wakeForIncomingCall(inc);
   modal(`<div style="text-align:center">
   <div class="callRing">${inc.from.avatar?`<img src="${inc.from.avatar}">`
     :`<div id="callAvatar">${inc.video?'📹':'📞'}</div>`}</div>
@@ -3425,11 +3794,11 @@ function handleCalls(j){
 }
 window.answerIncoming=async accept=>{unlockAudio();const inc=window._incoming;
  const primed=accept?primeCallMedia(!!inc.video):null;
- closeModal();ringingCall=null;stopRingtone();
+ closeModal();ringingCall=null;stopRingtone();clearCallWake();
  if(accept&&inc.group)joinGroupCall(inc.id,!!inc.video,null,primed);
  else if(accept)acceptCall(inc,primed);
  else{try{await api('callRespond',{callId:inc.id,accept:false});}catch(e){}sync();}};
-window.rejectWaiting=async()=>{const inc=window._incoming;waitingCallId=null;closeModal();
+window.rejectWaiting=async()=>{const inc=window._incoming;waitingCallId=null;closeModal();clearCallWake();
  try{await api('callRespond',{callId:inc.id,accept:false});}catch(e){}
  toast('رُفضت المكالمة الواردة');sync();};
 window.endCurrentAndAnswer=async()=>{unlockAudio();const inc=window._incoming;
