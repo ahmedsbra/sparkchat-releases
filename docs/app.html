@@ -394,7 +394,7 @@ html[data-chat-style="birds"] #chatView .topbar .iconbtn{color:#14532d}
 </div>
 <script>
 'use strict';
-const VERSION='1.8.4', MAX_FILE=8*1024*1024;
+const VERSION='1.8.5', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -606,7 +606,7 @@ function backgroundPlan(platform){
 // PERMANENT-LOGIC-END
 // RETRY-LOGIC-START
 const RETRYABLE={login:1,register:1,sync:1,searchUser:1,markRead:1,typing:1,
- version:1,fileDownload:1,callLog:1,callEnd:1,searchMessages:1,react:1,callAck:1,matchContacts:1};
+ version:1,fileDownload:1,callLog:1,callEnd:1,searchMessages:1,react:1,callAck:1};
 function isBusyError(e){
  return !!e&&(/مشغول|تعذر الاتصال بالخادم/.test(e.message||'')||e.name==='TypeError'||
   /Failed to fetch|NetworkError|Load failed/i.test(e.message||''));}
@@ -853,10 +853,64 @@ function buildMatchPayload(contacts){
   const h=sha256Hex(c.phone);
   if(!byHash[h]){byHash[h]=c;hashes.push(h);}}
  return {hashes,byHash};}
+const CONTACTS_BATCH_SIZE=200;
+const CONTACTS_MAX_ATTEMPTS=6;
 function chunkHashes(hashes,size){
- const n=Math.max(1,Math.min(Number(size)||1000,1000));const out=[];
+ const n=Math.max(1,Math.min(Number(size)||CONTACTS_BATCH_SIZE,250));const out=[];
  for(let i=0;i<hashes.length;i+=n)out.push(hashes.slice(i,i+n));
  return out;}
+function contactsRetryDelayMs(attempt){
+ const waits=[1000,2000,4000,8000,12000];
+ return waits[Math.max(0,Math.min(waits.length-1,Number(attempt)||0))];}
+function contactsErrorAr(e,checked,total){
+ const msg=String((e&&e.message)||e||'');
+ const progress='فُحص '+checked+' من '+total+' رقماً قبل التوقف.';
+ if(/انتهت الجلسة/.test(msg))
+  return 'انتهت جلسة الدخول قبل إكمال فحص سجل الهاتف. '+progress;
+ if(/مشغول/.test(msg))
+  return 'الخادم مشغول ولم يكمل فحص سجل الهاتف رغم إعادة المحاولة. '+progress;
+ if(/تعذر الاتصال|Failed to fetch|NetworkError|Load failed/i.test(msg)||
+    (e&&e.name==='TypeError'))
+  return 'انقطع الاتصال بالإنترنت أثناء فحص سجل الهاتف. '+progress;
+ return (msg||'تعذّر فحص سجل الهاتف لسبب غير معروف')+' '+progress;}
+// فحص سجل لا يعلّق (v1.8.5): دفعات صغيرة (200 بصمة) لا تخنق
+// الخادم، كل دفعة تُعاد بتراجع متزايد عدداً محدوداً من المرات عند
+// الانشغال/انقطاع الشبكة فقط، والتقدم بعدد ما فُحص فعلاً، والفشل
+// يحمل checked فيستأنف زر إعادة المحاولة من حيث توقف لا من الصفر.
+// البصمات فقط تُرسل، ولا تُحفظ أي نسخة من السجل.
+async function matchContactsBatched(o){
+ const hashes=o.hashes||[],total=hashes.length;
+ const sleep=o.sleepFn||(ms=>new Promise(r=>setTimeout(r,ms)));
+ const batchSize=Math.max(1,Math.min(Number(o.batchSize)||
+  CONTACTS_BATCH_SIZE,250));
+ const maxAttempts=Math.max(1,Math.min(Number(o.maxAttempts)||
+  CONTACTS_MAX_ATTEMPTS,10));
+ let checked=Math.max(0,Math.min(Number(o.startChecked)||0,total));
+ let matches=(o.matches||[]).slice();
+ const report=(retry)=>{if(o.onProgress)o.onProgress(checked,total,retry||0);};
+ report(0);
+ while(checked<total){
+  const chunk=hashes.slice(checked,checked+batchSize);
+  let done=false,lastErr=null;
+  for(let attempt=0;attempt<maxAttempts&&!done;attempt++){
+   try{
+    const j=await o.apiFn('matchContacts',{hashes:chunk});
+    if(!j||!Array.isArray(j.matches))
+     throw new Error('الخادم مشغول مؤقتاً، أعد المحاولة بعد لحظات');
+    matches=matches.concat(j.matches);
+    checked+=chunk.length;done=true;report(0);
+   }catch(e){
+    lastErr=e;
+    if(attempt+1>=maxAttempts||!isBusyError(e))break;
+    report(attempt+1);
+    await sleep(contactsRetryDelayMs(attempt));
+   }}
+  if(!done){
+   const err=new Error(contactsErrorAr(lastErr,checked,total));
+   err.checked=checked;err.total=total;err.matches=matches;
+   err.resumable=checked<total;
+   throw err;}}
+ return {matches,checked,total};}
 function splitContactResults(contacts,matches,byHash){
  const matchedPhones=new Set();const matched=[];
  for(const m of (matches||[])){
@@ -1756,7 +1810,7 @@ async function apiOnce(action,data){
  // مهلة صريحة حتى لا يعلّق طلب أبداً (v1.8.4): أجزاء الرفع
  // وإنهاؤه مهلة أطول، والانقطاع بالمهلة خطأ قابل لإعادة المحاولة.
  const timeoutMs=/^(fileChunk|fileFinish|fileInit|storyUploadInit)$/
-   .test(action)?90000:45000;
+   .test(action)?90000:(action==='matchContacts'?30000:45000);
  const ctl=(typeof AbortController!=='undefined')?new AbortController():null;
  const timer=ctl?setTimeout(()=>ctl.abort(),timeoutMs):null;
  try{
@@ -3129,10 +3183,16 @@ window.contactsStart=async()=>{
   try{
    const picked=await navigator.contacts.select(['name','tel'],{multiple:true});
    hideLoading();
-   if(!picked||!picked.length){toast('لم تختر أي جهة اتصال');return;}
+   if(!picked||!picked.length){contactsEmptyResult();return;}
    await contactsMatch(picked);
   }catch(e){hideLoading();
-   toast(e&&e.name==='AbortError'?'أُلغي اختيار جهات الاتصال':'تعذّر قراءة جهات الاتصال');}
+   const box=$('#contactsResult');
+   const msg=e&&e.name==='AbortError'
+    ?'أُلغي اختيار جهات الاتصال، فلم يُفحص شيء.'
+    :'تعذّرت قراءة جهات الاتصال من المتصفح، فلم يُفحص شيء.';
+   if(box)box.innerHTML='<p class="muted">'+msg+'</p>'+
+    '<button style="width:100%" onclick="contactsStart()">إعادة المحاولة</button>';
+   toast(msg);}
   return;}
  contactsExplain();};
 // يستدعيهما جسر أندرويد الأصلي بعد منح الإذن أو رفضه
@@ -3140,9 +3200,13 @@ window.__sparkContactsResult=async json=>{
  hideLoading();
  try{
   const list=JSON.parse(json||'[]');
-  if(!list.length){toast('سجل الهاتف فارغ أو بلا أرقام صالحة');return;}
+  if(!list.length){contactsEmptyResult();return;}
   await contactsMatch(list);
- }catch(e){toast('تعذّرت قراءة سجل الأرقام');}};
+ }catch(e){
+  const box=$('#contactsResult');
+  if(box)box.innerHTML='<p class="muted">تعذّرت قراءة سجل الأرقام، فلم يُفحص شيء.</p>'+
+   '<button style="width:100%" onclick="contactsStart()">إعادة المحاولة</button>';
+  toast('تعذّرت قراءة سجل الأرقام');}};
 window.__sparkContactsError=code=>{
  hideLoading();
  const box=$('#contactsResult');if(!box)return;
@@ -3154,21 +3218,57 @@ window.__sparkContactsError=code=>{
   ${window.SparkAndroid&&window.SparkAndroid.openAppSettings?
    '<button class="ghost" onclick="window.SparkAndroid.openAppSettings()">فتح إعدادات التطبيق</button>':''}
   </div>`;};
+function contactsEmptyResult(){
+ contactsState=null;
+ const box=$('#contactsResult');
+ if(box)box.innerHTML='<h4>✅ موجودون على SparkChat (0)</h4>'+
+  '<p class="muted">سجل الهاتف فارغ أو بلا أرقام صالحة، فلا أحد لفحصه.</p>'+
+  '<h4>📩 ادعُهم (0)</h4>'+
+  '<button class="ghost" style="width:100%" onclick="contactsClear()">🗑 مسح النتائج وإيقاف</button>';
+ toast('سجل الهاتف فارغ أو بلا أرقام صالحة');}
+function contactsProgressHtml(checked,total,retry){
+ return '<p>جارٍ فحص سجل الهاتف ببصمات مشفرة: فُحص <b>'+checked+
+  '</b> من <b>'+total+'</b> رقماً'+
+  (retry?' — الخادم مشغول، إعادة المحاولة ('+retry+')…':'…')+'</p>'+
+  '<div style="height:10px;border-radius:99px;background:var(--border2);overflow:hidden">'+
+  '<div style="height:100%;width:'+(total?Math.round(checked*100/total):100)+
+  '%;background:var(--accent)"></div></div>';}
 async function contactsMatch(rawList){
  const defaultCode=(localStorage.getItem('sparkCountry')||'966');
  const contacts=dedupeContacts(rawList,defaultCode)
   .filter(c=>!me||c.phone!==me.phone);
- if(!contacts.length){toast('لا أرقام صالحة في سجل الهاتف');return;}
- showLoading('جارٍ مطابقة '+contacts.length+' رقماً ببصمات مشفرة…');
+ if(!contacts.length){contactsEmptyResult();return;}
+ const {hashes,byHash}=buildMatchPayload(contacts);
+ contactsState={contacts,hashes,byHash,matches:[],checked:0};
+ await contactsRunMatch();}
+window.contactsResume=async()=>{
+ if(!contactsState||!contactsState.hashes){
+  toast('لا فحص متوقف لاستئنافه، افحص سجلك من جديد');return;}
+ await contactsRunMatch();};
+async function contactsRunMatch(){
+ const st=contactsState;if(!st)return;
+ const total=st.hashes.length,box=$('#contactsResult');
+ const paint=(checked,retry)=>{
+  if(box)box.innerHTML=contactsProgressHtml(checked,total,retry);
+  setLoadingText('جارٍ فحص سجل الهاتف: '+checked+' من '+total+' رقماً'+
+   (retry?' — الخادم مشغول، إعادة المحاولة…':''));};
+ showLoading('جارٍ فحص سجل الهاتف: '+st.checked+' من '+total+' رقماً…');
+ paint(st.checked,0);
  try{
-  const {hashes,byHash}=buildMatchPayload(contacts);
-  let matches=[];
-  for(const chunk of chunkHashes(hashes,1000)){
-   const j=await api('matchContacts',{hashes:chunk});
-   matches=matches.concat(j.matches||[]);}
-  contactsState={contacts,matches,byHash};
+  const r=await matchContactsBatched({
+   hashes:st.hashes,startChecked:st.checked,matches:st.matches,
+   apiFn:(a,d)=>apiOnce(a,d),
+   onProgress:(checked,t,retry)=>{st.checked=checked;paint(checked,retry);}});
+  st.matches=r.matches;st.checked=r.checked;
   renderContactsResult();
- }catch(e){toast(e.message)}finally{hideLoading();}}
+ }catch(e){
+  st.checked=(typeof e.checked==='number')?e.checked:st.checked;
+  if(e.matches)st.matches=e.matches;
+  if(box)box.innerHTML='<p class="muted">⚠️ '+esc(e.message)+'</p>'+
+   '<div class="row"><button onclick="contactsResume()">🔄 إعادة المحاولة والاستئناف</button>'+
+   '<button class="ghost" onclick="contactsClear()">مسح النتائج وإيقاف</button></div>';
+  toast(e.message);
+ }finally{hideLoading();}}
 function renderContactsResult(){
  const box=$('#contactsResult');if(!box||!contactsState)return;
  const {matched,invite}=splitContactResults(
