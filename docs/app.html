@@ -395,7 +395,7 @@ html[data-chat-style="birds"] #chatView .topbar .iconbtn{color:#14532d}
 </div>
 <script>
 'use strict';
-const VERSION='1.9.0', MAX_FILE=8*1024*1024;
+const VERSION='1.9.1', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -705,6 +705,21 @@ const RINGTONES=[
  {id:'cheerful',name:'مرحة',notes:[[784,.18,0],[988,.18,.25],[1175,.18,.5],[988,.3,.75]],period:1.8},
  {id:'digital',name:'رقمية',notes:[[1047,.12,0],[1047,.12,.2],[1047,.12,.4],[1319,.25,.65]],period:1.7}];
 function pickRingtone(id){return RINGTONES.find(r=>r.id===id)||RINGTONES[0];}
+// v1.9.1: الرنين المسموع يُثبت بخرج فعلي متقدم، لا بمؤقت قائم ولا
+// بعنصر صوت غير متوقف ولا بسياق صوت معلّق (اهتزاز فقط دون صوت).
+const RING_CACHE_TIMEOUT_MS=1200,RING_AUDIBLE_TIMEOUT_MS=1500;
+function ringAudibleDecision(o){
+ o=o||{};
+ if(o.muted||o.volume===0)return false;
+ if(o.nativeRinging)return true;
+ if(o.filePlaying&&o.fileReady&&o.fileTimeAdvancing)return true;
+ if(o.generated&&o.ctxState==='running'&&o.ctxTimeAdvancing)return true;
+ return false;}
+function ringFallbackDecision(o){
+ o=o||{};
+ if(o.audible)return 'ok';
+ if((o.elapsedMs||0)<RING_AUDIBLE_TIMEOUT_MS)return 'wait';
+ return o.generated?'show-sound-button':'start-generated';}
 // RING-LOGIC-END
 // THEME-LOGIC-START
 const ACCENTS=[
@@ -1296,7 +1311,12 @@ function glareVideoDecision(existingVideo,myVideo){
 const CALL_STATES=['idle','calling','ringing','connecting','in-call','ended'];
 function createCallMachine(){
  return {state:'idle',callId:null,peerId:null,answeredAt:0,seq:0,
-  endedIds:[],seenSignals:[]};}
+  seqCallId:null,endedIds:[],seenSignals:[]};}
+// حماية seq لكل مكالمة (v1.9.1): الخادم يبدأ seq من الصفر لكل
+// مكالمة جديدة، فتتبّع مكالمة سابقة لا يلوّث التالية أبداً دون
+// إعادة فتح التطبيق. يُصفَّر التتبّع عند تغيّر callId.
+function callSmResetSeq(m,callId){
+ if(m.seqCallId!==callId){m.seq=0;m.seqCallId=callId||null;}}
 function callSmEnded(m,id){return !!id&&m.endedIds.includes(id);}
 // قرار مكالمة واردة: ring فقط من idle؛ نفس المكالمة أو نفس الطرف
 // الذي نتصل به/نتحدث معه = تكرار/تزامن يُكتم؛ طرف آخر أثناء مكالمة
@@ -1319,18 +1339,21 @@ function callSmTransition(m,ev){
   case 'outgoing':
    if(m.state!=='idle')return {ok:false,action:'suppress-duplicate'};
    m.state='calling';m.callId=ev.callId||null;m.peerId=ev.peerId||null;
-   m.answeredAt=0;return {ok:true,action:'calling'};
+   m.answeredAt=0;callSmResetSeq(m,m.callId);
+   return {ok:true,action:'calling'};
   case 'invite':{
    const d=callSmIncomingDecision(m,ev.inc);
    if(d!=='ring')return {ok:false,action:d};
    m.state='ringing';m.callId=ev.inc.id;
    m.peerId=ev.inc.from?ev.inc.from.id:null;m.answeredAt=0;
+   callSmResetSeq(m,m.callId);
    return {ok:true,action:'ring'};}
   case 'bind': // ربط هوية الخادم بمكالمة صادرة بدأت محلياً
    if(m.state!=='calling')return {ok:false,action:'ignore'};
    if(m.callId&&ev.callId&&m.callId!==ev.callId)
     return {ok:false,action:'suppress-duplicate'};
-   m.callId=ev.callId||m.callId;return {ok:true,action:'bound'};
+   m.callId=ev.callId||m.callId;callSmResetSeq(m,m.callId);
+   return {ok:true,action:'bound'};
   case 'accept': // قبول المتلقي: ringing→connecting مرة واحدة
    if(m.state!=='ringing'||(ev.callId&&m.callId&&ev.callId!==m.callId))
     return {ok:false,action:'suppress-duplicate'};
@@ -1350,16 +1373,24 @@ function callSmTransition(m,ev){
    if(m.callId===ev.callId&&m.state!=='idle')
     return {ok:true,action:'restore-same',ring:false};
    m.callId=ev.callId;m.peerId=ev.peerId||null;
+   callSmResetSeq(m,m.callId);
    m.state=ev.status==='active'?'in-call':'ringing';
    m.answeredAt=ev.answeredAt||0;
    return {ok:true,action:'restore',ring:false};}
   case 'end': case 'reject': case 'failed':
    tomb(ev.callId||m.callId);
    m.state='idle';m.callId=null;m.peerId=null;m.answeredAt=0;
+   m.seq=0;m.seqCallId=null;
    return {ok:true,action:'ended'};
   default:return {ok:false,action:'ignore'};}}
 // إشارة: مكررة بالمعرف، أو من مكالمة منتهية، أو لمكالمة أخرى غير
-// الحالية/المنتظرة، أو بتسلسل أقدم = تجاهل.
+// الحالية/المنتظرة = تجاهل. seq يُتتبَّع لكل مكالمة وحدها (v1.9.1):
+// إشارات مكالمة منتظرة لا تلوّث تتبّع الحالية، والإشارات الحاسمة
+// (answer/reoffer/reanswer/end/glare/linkRetry) لا تسقط أبداً لأن
+// ICE أعلى seq وصل قبلها، ولا تُنقص m.seq؛ وICE القديم غير الحاسم
+// داخل المكالمة نفسها يبقى متجاهلاً.
+const CALL_CRITICAL_SIGNALS=['answer','reoffer','reanswer','end',
+ 'glare','linkRetry'];
 function callSmSignalDecision(m,sig,waitingId){
  if(!sig||!sig.callId)return 'ignore';
  if(sig.id&&m.seenSignals.includes(sig.id))return 'ignore-duplicate';
@@ -1367,8 +1398,10 @@ function callSmSignalDecision(m,sig,waitingId){
  if(m.callId&&sig.callId!==m.callId&&sig.callId!==waitingId)
   return 'ignore-other-call';
  if(typeof sig.seq==='number'&&sig.seq&&m.callId===sig.callId){
-  if(sig.seq<=m.seq)return 'ignore-stale-seq';
-  m.seq=sig.seq;}
+  callSmResetSeq(m,sig.callId);
+  if(sig.seq<=m.seq&&!CALL_CRITICAL_SIGNALS.includes(sig.type))
+   return 'ignore-stale-seq';
+  if(sig.seq>m.seq)m.seq=sig.seq;}
  if(sig.id){m.seenSignals.push(sig.id);
   if(m.seenSignals.length>300)m.seenSignals.shift();}
  return 'handle';}
@@ -1406,6 +1439,32 @@ function peerLostDecision(o){
  if(disc&&o.answered&&(o.disconnectedMs||0)>=10000)return 'end';
  return 'keep';}
 // CALLSM-LOGIC-END
+// TIMING-LOGIC-START
+// تقرير توقيت لكل مكالمة (v1.9.1) بلا محتوى: طوابع ومراحل فقط.
+function candidateTypeOf(cand){
+ const s=typeof cand==='string'?cand:String((cand&&cand.candidate)||'');
+ const m=s.match(/ typ (host|srflx|prflx|relay)\b/);
+ return m?m[1]:'';}
+function selectedCandidateType(stats){
+ // نوع المرشح المحلي المختار فعلياً من candidate-pair المحدد/الناجح
+ let pair=null;const byId={};
+ (stats||[]).forEach(r=>{if(r&&r.id)byId[r.id]=r;
+  if(r&&r.type==='candidate-pair'&&(r.selected||r.nominated)&&
+     (r.state==='succeeded'||r.state==='in-progress'))pair=r;});
+ if(!pair)return '';
+ const local=byId[pair.localCandidateId];
+ return local?(local.candidateType||''):'';
+}
+function callTimingSummary(rec){
+ if(!rec||!rec.stamps)return {};
+ const st=rec.stamps,out={callId:rec.callId||''};
+ const base=st.callPressedAt||st.inviteArrivedAt||0;
+ Object.keys(st).forEach(k=>{out[k]=st[k];
+  if(base&&st[k]>=base)out[k+'RelMs']=st[k]-base;});
+ if(rec.server)out.server=rec.server;
+ if(rec.ice)out.ice=rec.ice;
+ return out;}
+// TIMING-LOGIC-END
 // VOICEFX-LOGIC-START
 // مؤثرات صوت مرحة أثناء مكالمة الفيديو/الصوت مثل ماسنجر (v1.7.1):
 // معالجة Web Audio على مسار الميكروفون قبل الإرسال وتبديل فوري
@@ -1661,9 +1720,10 @@ function signalPollPeriodMs(o){
  // v1.8.0 أقصى تسريع: دورة استطلاع أقصر أثناء الرنين/المكالمة
  // والنشاط، مع بقاء التراجع الأسي عند الأخطاء حماية للحصص.
  if(o.errors>0)return Math.min(8000,500*Math.pow(2,Math.min(4,o.errors)));
- if(o.fbConnected&&!(o.inCall||o.ringing))return o.visible?15000:30000;
- if(o.fbConnected&&(o.inCall||o.ringing))return 5000;
+ // v1.9.1: لا إبطاء قبل إثبات موثوقية SSE على أجهزة حقيقية؛
+ // الاستطلاع السريع يبقى شبكة الأمان أثناء الرنين/المكالمة والظهور
  if(o.inCall||o.ringing)return 250;
+ if(o.visible)return 500;
  if(!o.visible)return 1500;
  if((o.idleMs||0)>120000)return 1200;
  if((o.idleMs||0)>30000)return 800;
@@ -1684,6 +1744,22 @@ function planInboxEntries(entries,seenIds){
   storyLikes:fresh.filter(e=>e.kind==='storyLike').map(e=>e.story),
   wake:fresh.some(e=>e.kind==='wake'||e.kind==='message'||e.kind==='story'||e.kind==='storyLike'),
   maxT:fresh.reduce((m,e)=>Math.max(m,e.t||0),0)};}
+// قبول حالة مكالمة واردة (v1.9.1 مراجعة): كتابة Firebase بعد تحرير
+// القفل قد تعكس ترتيب دفعتين متزامنتين، فلا ضمان ترتيب وصول بين
+// الدفعات. الضمان عند العميل: حالة أقدم بنفس callId تُرفض دائماً —
+// seq الأعلى يفوز، وعند التساوي الحالة النهائية ثم active ثم ringing.
+function callStateRank(status){
+ return {ended:4,rejected:4,merged:4,active:3,ringing:2,
+  inviting:1}[status]||0;}
+function acceptCallState(map,c){
+ if(!map||!c||!c.id)return false;
+ const prev=map.get(c.id);
+ if(prev){
+  const ps=Number(prev.seq)||0,cs=Number(c.seq)||0;
+  if(cs<ps)return false;
+  if(cs===ps&&callStateRank(c.status)<callStateRank(prev.status))
+   return false;}
+ map.set(c.id,c);return true;}
 // تجميع مرشحي ICE: إرسال عند بلوغ العدد أو انقضاء النافذة القصيرة،
 // في طلب كتابة واحد بدل طلب لكل مرشح.
 const ICE_BATCH_MAX=4,ICE_BATCH_MS=60;
@@ -1742,6 +1818,14 @@ function fbEntriesFromEvent(ev){
   .sort((a,b)=>(a.t||0)-(b.t||0));}
 function fbRetryDelayMs(errors){
  return Math.min(60000,2000*Math.pow(2,Math.min(5,Math.max(0,errors||0))));}
+// مراقب SSE (v1.9.1): غياب أي حدث/keep-alive أكثر من 20 ثانية يعني
+// اتصالاً ميتاً صامتاً؛ يُلغى fbConnected ويعود الاستطلاع السريع فوراً.
+const FB_WATCHDOG_MS=20000;
+function fbWatchdogDecision(o){
+ o=o||{};
+ if(!o.connected)return 'idle';
+ return (Number(o.nowMs)||0)-(Number(o.lastEventAt)||0)>FB_WATCHDOG_MS
+  ?'fail':'ok';}
 function fbTokenRefreshAtMs(expiresInSec,nowMs){
  const ttl=Math.max(60,Number(expiresInSec)||3600);
  return (Number(nowMs)||0)+Math.max(30000,(ttl-300)*1000);}
@@ -1759,6 +1843,31 @@ function firebaseLatencyModel(){
   callSignalBeforeAvgMs:serverWrite+pollPeriod/2+pollDur,
   callSignalAfterAvgMs:serverWrite+fbWrite+ssePush,
   savingAvgMs:(pollPeriod/2+pollDur)-(fbWrite+ssePush)};}
+// نموذج v1.9.1 بافتراضات معلنة (محاكاة لا قياس جهاز): قبل = قفل
+// عام بانتظار متوسط 3000ms + تحميل Drive كامل 1200 + معالجة 200 +
+// ntfy 400 قبل Firebase + كتابة Firebase 250 + حفظ Drive كامل 1500
+// قبل رد الخادم، واكتشاف باستطلاع مبطأ 5000ms عند fbConnected.
+// بعد = قفل كاش قصير 20 + تعديل كاش 30 + Firebase 250 + SSE 150،
+// وntfy وحفظ Drive خارج المسار، واستطلاع 250ms شبكة أمان.
+function fastCallLatencyModel(){
+ const before={lockWaitMs:3000,dbLoadMs:1200,handleMs:200,
+   ntfyMs:400,fbWriteMs:250,dbSaveMs:1500,pollPeriodMs:5000,
+   pollDurMs:380,ssePushMs:150};
+ const after={lockWaitMs:20,cacheMs:30,fbWriteMs:250,ssePushMs:150,
+   pollPeriodMs:250,pollDurMs:380,ntfyMs:0,dbLoadMs:0,dbSaveMs:0};
+ const inviteBefore=before.lockWaitMs+before.dbLoadMs+before.handleMs
+   +before.ntfyMs+before.fbWriteMs+before.ssePushMs;
+ const inviteAfter=after.lockWaitMs+after.cacheMs+after.fbWriteMs
+   +after.ssePushMs;
+ const answerBefore=before.lockWaitMs+before.dbLoadMs+before.handleMs
+   +before.fbWriteMs+before.ssePushMs;
+ const answerAfter=inviteAfter;
+ return {assumptions:{before,after},
+  inviteBeforeAvgMs:inviteBefore,inviteAfterAvgMs:inviteAfter,
+  answerBeforeAvgMs:answerBefore,answerAfterAvgMs:answerAfter,
+  inviteSavingAvgMs:inviteBefore-inviteAfter,
+  pollDiscoverBeforeAvgMs:before.pollPeriodMs/2+before.pollDurMs,
+  pollDiscoverAfterAvgMs:after.pollPeriodMs/2+after.pollDurMs};}
 // FIREBASE-LOGIC-END
 
 
@@ -1845,7 +1954,7 @@ function incomingWakePlan(o){
  return {ring:true,vibrate:!fg,foreground:fg,
   systemNotification:!fg,
   focusDesktop:!!o.electron&&!fg,
-  androidFullScreen:!!o.android&&!fg,
+  androidFullScreen:!!o.android&&!fg,androidNativeRing:!!o.android,
   wakeLock:true,
   // آيفون ويب لا يوقظ صفحة مغلقة تماماً بلا إشعارات دفع
   closedPageWake:false};}
@@ -2194,7 +2303,7 @@ async function sync(){
   window.__sparkInCall=!!(currentCall||ringingCall);
   knownIncoming.clear();
   (j.incomingCalls||[]).forEach(c=>knownIncoming.set(c.id,c));
-  (j.calls||[]).forEach(c=>knownCallStates.set(c.id,c));
+  (j.calls||[]).forEach(c=>acceptCallState(knownCallStates,c));
   renderSide();if(activeChat)renderChat(false);handleCalls(j);notifyNew(prev,j);
  }catch(e){if(isSessionExpiredError(e)){
    if(await autoLoginWithSaved()){syncing=false;sync();return;}
@@ -2212,11 +2321,12 @@ async function sync(){
 }
 
 // ---- Firebase لحظي (v1.9.0): SSE لصندوقي فقط + رجوع للاستطلاع ----
-let fbConnected=false,fbSource=null,fbErrors=0,fbRetryTimer=null,
+let fbConnected=false,fbSource=null,fbErrors=0,fbRetryTimer=null,fbLastEventAt=0,fbWatchTimer=null,
  fbRefreshTimer=null,fbIdToken='',fbRefreshToken='',fbUid='';
 function fbClose(){
  if(fbSource){try{fbSource.close();}catch(e){}fbSource=null;}
- fbConnected=false;clearTimeout(fbRefreshTimer);}
+ fbConnected=false;clearTimeout(fbRefreshTimer);
+ clearInterval(fbWatchTimer);fbWatchTimer=null;}
 function fbScheduleRetry(){
  clearTimeout(fbRetryTimer);
  fbRetryTimer=setTimeout(()=>{if(token)startFirebase();},
@@ -2245,14 +2355,21 @@ function fbOpen(databaseURL,uid,apiKey,expiresIn){
  const url=fbInboxUrl(databaseURL,uid,fbIdToken);
  if(!url||typeof EventSource==='undefined')throw new Error('fb-url');
  const es=new EventSource(url);fbSource=es;
- es.onopen=()=>{fbConnected=true;fbErrors=0;startSignalPoll();};
- const onEv=name=>ev=>{
+ es.onopen=()=>{fbConnected=true;fbErrors=0;fbLastEventAt=Date.now();
+  clearInterval(fbWatchTimer);
+  fbWatchTimer=setInterval(()=>{
+   if(fbWatchdogDecision({connected:fbConnected,
+     lastEventAt:fbLastEventAt,nowMs:Date.now()})==='fail')fbFail();
+  },5000);
+  startSignalPoll();};
+ const onEv=name=>ev=>{fbLastEventAt=Date.now();
   try{const entries=fbEntriesFromEvent(
    {event:name,data:JSON.parse(ev.data||'{}')});
    if(entries.length){handleInboxEntries(entries);flushPendingEnds();}}
   catch(e){}};
  es.addEventListener('put',onEv('put'));
  es.addEventListener('patch',onEv('patch'));
+ es.addEventListener('keep-alive',()=>{fbLastEventAt=Date.now();});
  es.addEventListener('auth_revoked',()=>{fbFail();});
  es.onerror=()=>{fbFail();};
  clearTimeout(fbRefreshTimer);
@@ -2267,7 +2384,8 @@ function fbFail(){
  if(!fbSource&&!fbConnected&&fbErrors>0){fbScheduleRetry();return;}
  fbClose();fbErrors++;startSignalPoll();fbScheduleRetry();}
 async function startFirebase(){
- if(!token||fbSource)return;
+ if(!token)return;loadTurnConfig();
+ if(fbSource)return;
  try{
   const j=await apiOnce('fbToken');
   if(!j||!j.enabled||!j.customToken){
@@ -2317,10 +2435,11 @@ function handleInboxEntries(entries){
  seenInboxIds=plan.seenIds;
  if(plan.maxT>sinceInbox)sinceInbox=plan.maxT;
  if(!plan.fresh.length)return;
- plan.invites.forEach(c=>{if(c&&c.id)knownIncoming.set(c.id,c);});
+ plan.invites.forEach(c=>{if(c&&c.id){knownIncoming.set(c.id,c);
+   markCallTiming(c.id,'inviteArrivedAt');}});
  plan.callStates.forEach(c=>{
   if(!c||!c.id)return;
-  knownCallStates.set(c.id,c);
+  if(!acceptCallState(knownCallStates,c))return;
   // انتهت/رُفضت/ضُمّت/قُبلت: لم تعد واردة رنّانة عندي
   if(['ended','rejected','merged','active'].includes(c.status))
    knownIncoming.delete(c.id);
@@ -4016,6 +4135,7 @@ $('#profileBtn').onclick=()=>{
  <p class="muted">إصدار البرنامج: <b dir="ltr">v${VERSION}</b></p>
  <p class="muted" dir="ltr" style="font-size:11px;word-break:break-all">الخادم: ${esc(server)}</p>
  <button class="ghost" onclick="checkUpdatesManual()">🔄 فحص التحديثات الآن</button>
+ <button class="ghost" onclick="showCallTimingReport()">⏱️ تقرير توقيت آخر مكالمة</button>
  <p class="muted">يُفحص التحديث تلقائياً عند فتح البرنامج على الجوال والكمبيوتر.</p>
 
  <div class="sect"><h4>🎨 المظهر والسمات</h4>
@@ -4694,6 +4814,48 @@ const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},
  {urls:'stun:stun1.l.google.com:19302'}],
  iceCandidatePoolSize:4,bundlePolicy:'max-bundle',
  rtcpMuxPolicy:'require'};
+// TURN (v1.9.1): خوادم ICE من الخادم بعد المصادقة؛ بلا تهيئة TURN
+// يبقى STUN فقط ولا ادعاء بربط شبكات جوال مقيدة بدونه.
+let turnEnabled=false;
+async function loadTurnConfig(){
+ try{const j=await apiOnce('turnConfig');
+  if(j&&Array.isArray(j.iceServers)&&j.iceServers.length){
+   ICE.iceServers=j.iceServers;turnEnabled=!!j.turn;}}
+ catch(e){}}
+// تقرير توقيت لكل callId بلا محتوى، محفوظ محلياً لآخر 20 مكالمة
+const callTimings={};
+function markCallTiming(callId,event,extra){
+ if(!callId||!event)return;
+ const rec=callTimings[callId]||(callTimings[callId]=
+  {callId,stamps:{},ice:{candidateTypes:{},states:[]}});
+ if(!rec.stamps[event])rec.stamps[event]=Date.now();
+ if(extra)Object.assign(rec,extra);
+ try{const all=JSON.parse(
+   localStorage.getItem('sparkCallTimings')||'[]')
+   .filter(x=>x.callId!==callId);
+  all.push(callTimingSummary(rec));
+  localStorage.setItem('sparkCallTimings',
+   JSON.stringify(all.slice(-20)));}catch(e){}}
+function noteIceCandidate(callId,cand){
+ const t=candidateTypeOf(cand);if(!callId||!t)return;
+ const rec=callTimings[callId]||(callTimings[callId]=
+  {callId,stamps:{},ice:{candidateTypes:{},states:[]}});
+ rec.ice.candidateTypes[t]=(rec.ice.candidateTypes[t]||0)+1;}
+async function noteSelectedCandidate(callId){
+ try{if(!pc||!pc.getStats)return;
+  const stats=[];(await pc.getStats()).forEach(r=>stats.push(r));
+  const t=selectedCandidateType(stats);
+  if(t&&callTimings[callId]){callTimings[callId].ice.selectedType=t;
+   markCallTiming(callId,'selectedCandidateAt');}}catch(e){}}
+window.showCallTimingReport=()=>{
+ let all=[];try{all=JSON.parse(
+  localStorage.getItem('sparkCallTimings')||'[]');}catch(e){}
+ const last=all[all.length-1];
+ modal('<h3>⏱️ تقرير توقيت آخر مكالمة</h3><pre dir="ltr" '+
+  'style="white-space:pre-wrap;word-break:break-all;font-size:11px">'+
+  esc(last?JSON.stringify(last,null,1):'لا مكالمة مسجلة بعد')+
+  '</pre><p class="muted">طوابع ومراحل فقط، بلا محتوى مكالمة. '+
+  'TURN: '+(turnEnabled?'مفعّل':'غير مهيأ — STUN فقط')+'</p>');};
 // تجميع مرشحي ICE: نافذة 180ms أو 8 مرشحين في طلب كتابة واحد،
 // بدل طلب بقفل وحفظ قاعدة كامل لكل مرشح يزاحم إشارات القبول.
 const iceBatches=new Map();
@@ -4735,13 +4897,21 @@ function newPc(){pc=new RTCPeerConnection(ICE);
   if(v.srcObject!==remoteStream)v.srcObject=remoteStream;
   playRemoteSound(false);startRemoteLevel();checkRemoteAudio();
   maybeConfirmMediaLink();};
- pc.onicecandidate=e=>{if(!e.candidate)return;if(currentCall)queueIce(currentCall,null,e.candidate);else localIceBuffer.push(e.candidate);};
+ pc.onicecandidate=e=>{if(!e.candidate)return;
+  noteIceCandidate(currentCall,e.candidate);
+  if(currentCall)queueIce(currentCall,null,e.candidate);
+  else localIceBuffer.push(e.candidate);};
  pc.onnegotiationneeded=()=>{
   // مسار أُضيف بعد العرض/الجواب (وسائط تأخرت): إعادة تفاوض تلقائية
   if(currentCall&&linkStartedAt&&!callAnsweredAt&&callRole==='caller')
    retryMediaLink(true);};
  pc.onconnectionstatechange=()=>{
+  if(currentCall&&callTimings[currentCall])
+   callTimings[currentCall].ice.states.push(
+    'connection:'+pc.connectionState+'@'+Date.now());
   if(pc.connectionState==='connected'){
+   markCallTiming(currentCall,'connectionConnectedAt');
+   noteSelectedCandidate(currentCall);
    remoteDisconnectedSince=0;enforceMicChoice();checkRemoteAudio();
    maybeConfirmMediaLink();}
   else if(pc.connectionState==='disconnected'){
@@ -4751,6 +4921,13 @@ function newPc(){pc=new RTCPeerConnection(ICE);
    checkRemoteAudio();
    setCallState('تعذر إتمام الاتصال — قد تكون الشبكة مقيدة (لا خادم TURN). جرّب شبكة أخرى.',false);}};
  pc.oniceconnectionstatechange=()=>{
+  if(currentCall&&callTimings[currentCall])
+   callTimings[currentCall].ice.states.push(
+    'ice:'+pc.iceConnectionState+'@'+Date.now());
+  if(pc.iceConnectionState==='connected'||
+     pc.iceConnectionState==='completed'){
+   markCallTiming(currentCall,'iceConnectedAt');
+   noteSelectedCandidate(currentCall);}
   if(pc.iceConnectionState==='disconnected'){
    if(!remoteDisconnectedSince)remoteDisconnectedSince=Date.now();}
   else if(['connected','completed'].includes(pc.iceConnectionState)){
@@ -4898,7 +5075,10 @@ function startRemoteLevel(){
    let inbound=null;
    report.forEach(r=>{
     if(r.type==='inbound-rtp'&&(r.kind==='audio'||r.mediaType==='audio'))
-     inbound=r;});
+     inbound=r;
+    if(r.type==='outbound-rtp'&&(r.kind==='audio'||r.mediaType==='audio')&&
+       (r.bytesSent||0)>0)
+     markCallTiming(currentCall,'firstSentAudioAt');});
    if(!inbound)return false;
    const cur={audioLevel:inbound.audioLevel,
     totalAudioEnergy:inbound.totalAudioEnergy,
@@ -4909,6 +5089,7 @@ function startRemoteLevel(){
    remotePrevStats=cur;
    if(res.flowing){
     const first=!remoteAudioFlowAt;
+    if(first)markCallTiming(currentCall,'firstRemoteAudioAt');
     remoteAudioFlowAt=Date.now();
     if(first||res.level>0.002)checkRemoteAudio();
     maybeConfirmMediaLink();}
@@ -5082,6 +5263,9 @@ window.checkDevices=async()=>{
 };
 let ringTimer=null,ringNodes=[],callAnsweredAt=0,callElapsedTimer=null,callIsVideo=false;
 let ringAudio=null,ringSession=0,ringBlobUrl='',ringWarmPromise=null;
+let ringKindActive='',ringStartedAtMs=0,ringGeneratedActive=false;
+let ringWatchTimer=null,ringSample={at:0,file:0,ctx:0,audible:false};
+let ringNativeActive=false,ringNativeDeferred=null;
 function currentRingtoneId(){return pickRingtone(localStorage.getItem('sparkRingtone')).id;}
 function playTone(freq,start,dur,vol){
  const o=audioCtx.createOscillator(),g=audioCtx.createGain();
@@ -5091,18 +5275,33 @@ function playTone(freq,start,dur,vol){
  g.gain.exponentialRampToValueAtTime(0.0001,start+dur);
  o.connect(g).connect(audioCtx.destination);o.start(start);o.stop(start+dur+0.05);
  ringNodes.push(o);}
-function startGeneratedRingtone(ring,vol){
+async function resumeAudioCtx(timeoutMs){
  try{
   audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();
-  if(audioCtx.state==='suspended')audioCtx.resume();
-  const playOnce=()=>{if(!audioCtx)return;const t0=audioCtx.currentTime+0.02;
+  if(audioCtx.state==='suspended'){
+   await Promise.race([audioCtx.resume(),
+    new Promise(r=>setTimeout(r,timeoutMs||700))]);}
+  return audioCtx.state==='running';
+ }catch(e){return false;}}
+async function startGeneratedRingtone(ring,vol,session){
+ try{
+  ringGeneratedActive=true;
+  const running=await resumeAudioCtx(700);
+  if(session!==undefined&&session!==ringSession)return false;
+  const playOnce=()=>{if(!audioCtx)return;
+   if(audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});
+   const t0=audioCtx.currentTime+0.02;
    ring.notes.forEach(n=>playTone(n[0],t0+n[2],n[1],vol));};
   playOnce();clearInterval(ringTimer);
   ringTimer=setInterval(playOnce,ring.period*1000);
- }catch(e){}}
-// Cache Ahmed's ringtone file on the device (Cache Storage where available,
-// plain HTTP cache otherwise) so an incoming call rings instantly and even
-// offline after the first successful load. Never blocks the UI.
+  return running;
+ }catch(e){return false;}}
+function stopGeneratedRingtone(){
+ clearInterval(ringTimer);ringTimer=null;ringGeneratedActive=false;
+ ringNodes.forEach(o=>{try{o.stop();}catch(e){}});ringNodes=[];}
+// Cache Ahmed's ringtone file on the device so an incoming call rings
+// instantly and even offline after the first successful load. The
+// caller never waits on it without a timeout (v1.9.1).
 function warmRingtoneCache(){
  if(ringWarmPromise)return ringWarmPromise;
  ringWarmPromise=(async()=>{
@@ -5120,35 +5319,104 @@ function warmRingtoneCache(){
   }catch(e){}
   return ringBlobUrl;})();
  return ringWarmPromise;}
+function ringAudibleNow(){
+ const now=Date.now();
+ const fileT=ringAudio?ringAudio.currentTime||0:0;
+ const ctxT=audioCtx?audioCtx.currentTime||0:0;
+ const dt=now-ringSample.at;
+ let audible=ringSample.audible;
+ if(dt>=300){
+  audible=ringAudibleDecision({
+   nativeRinging:ringNativeActive,
+   filePlaying:!!(ringAudio&&!ringAudio.paused&&!ringAudio.ended),
+   fileReady:!!(ringAudio&&ringAudio.readyState>=2),
+   fileTimeAdvancing:fileT>ringSample.file+0.05,
+   generated:ringGeneratedActive,
+   ctxState:audioCtx?audioCtx.state:'',
+   ctxTimeAdvancing:ctxT>ringSample.ctx+0.05,
+   muted:!!(ringAudio&&ringAudio.muted),
+   volume:ringAudio?ringAudio.volume:1});
+  ringSample={at:now,file:fileT,ctx:ctxT,audible};}
+ return audible;}
+function showRingSoundButton(show){
+ const b=document.getElementById('ringSoundBtn');
+ if(b)b.style.display=show?'block':'none';}
+window.ringSoundTap=async()=>{
+ // لمسة المستخدم تفك حجب التشغيل التلقائي (iOS/Safari/ويب)
+ unlockAudio();await resumeAudioCtx(700);
+ if(ringKindActive)startRingtone(ringKindActive);};
+function startRingWatchdog(ring,session){
+ clearInterval(ringWatchTimer);
+ ringWatchTimer=setInterval(async()=>{
+  if(session!==ringSession||!ringKindActive){
+   clearInterval(ringWatchTimer);ringWatchTimer=null;return;}
+  const audible=ringAudibleNow();
+  const act=ringFallbackDecision({audible,
+   elapsedMs:Date.now()-ringStartedAtMs,
+   generated:ringGeneratedActive});
+  if(act==='ok'){showRingSoundButton(false);return;}
+  if(act==='start-generated'){
+   await startGeneratedRingtone(ring,0.14,session);}
+  else if(act==='show-sound-button'){
+   // الصوت محجوب فعلياً: أعد المحاولة وأظهر زراً بلمسة واحدة،
+   // ولا تدّعِ أن الرنين مسموع وهو صامت.
+   resumeAudioCtx(400);
+   if(ringAudio&&ringAudio.paused)
+    ringAudio.play().catch(()=>{});
+   // أندرويد في المقدمة: الرنين الأصلي ضمان مسموع إن صمت الويب
+   if(ringNativeDeferred&&!ringNativeActive
+     &&window.SparkAndroid&&window.SparkAndroid.incomingCall){
+    ringNativeActive=true;
+    try{window.SparkAndroid.incomingCall(ringNativeDeferred.name,
+     ringNativeDeferred.video,ringNativeDeferred.id);}catch(e){}}
+   showRingSoundButton(true);}
+ },500);}
 function startRingtone(kind){
- stopRingtone();
+ stopRingtone(true);
  const session=++ringSession;
+ ringKindActive=kind;ringStartedAtMs=Date.now();
+ ringSample={at:0,file:0,ctx:0,audible:false};
  if(kind==='outgoing'){
-  startGeneratedRingtone({notes:[[440,.9,0]],period:2.4},0.035);return;}
+  const ring={notes:[[440,.9,0]],period:2.4};
+  startGeneratedRingtone(ring,0.035,session);
+  startRingWatchdog(ring,session);return;}
  const ring=pickRingtone(localStorage.getItem('sparkRingtone'));
- if(!ring.url){startGeneratedRingtone(ring,0.14);return;}
- // Ahmed's ringtone file, looped until accept/reject/end. Any load or
- // playback failure falls back to the generated tone so a call never
- // rings silently.
- const fallback=()=>{if(session===ringSession&&!ringTimer)
-   startGeneratedRingtone(ring,0.14);};
+ if(!ring.url){
+  startGeneratedRingtone(ring,0.14,session);
+  startRingWatchdog(ring,session);return;}
+ // نغمة مولّدة فوراً حتى يثبت تشغيل الملف فعلاً، فلا صمت أثناء
+ // تحميل الكاش أو الشبكة؛ وعند تقدم زمن الملف تتوقف المولّدة.
+ startGeneratedRingtone(ring,0.14,session);
+ startRingWatchdog(ring,session);
  (async()=>{
-  await warmRingtoneCache();
+  await Promise.race([warmRingtoneCache(),
+   new Promise(r=>setTimeout(r,RING_CACHE_TIMEOUT_MS))]);
   if(session!==ringSession)return;
   try{
    ringAudio=ringAudio||new Audio();
    ringAudio.loop=true;ringAudio.volume=0.85;ringAudio.preload='auto';
-   ringAudio.onerror=fallback;
+   ringAudio.muted=false;
+   ringAudio.onerror=()=>{if(session===ringSession&&!ringTimer)
+     startGeneratedRingtone(ring,0.14,session);};
+   ringAudio.onplaying=()=>{
+    // لا نوقف المولّدة إلا بعد تقدم زمن الملف في حارس الرنين
+    setTimeout(()=>{if(session===ringSession&&ringAudibleNow()
+      &&ringAudio&&!ringAudio.paused)stopGeneratedRingtone();},900);};
    ringAudio.src=ringBlobUrl||ring.url;
    ringAudio.currentTime=0;
    const pr=ringAudio.play();
-   if(pr&&pr.catch)pr.catch(fallback);
-  }catch(e){fallback();}
+   if(pr&&pr.catch)pr.catch(()=>{});
+  }catch(e){}
  })();}
-function stopRingtone(){ringSession++;clearInterval(ringTimer);ringTimer=null;
- ringNodes.forEach(o=>{try{o.stop();}catch(e){}});ringNodes=[];
+function stopRingtone(keepNative){ringSession++;ringKindActive='';
+ if(!keepNative)ringNativeDeferred=null;
+ clearInterval(ringWatchTimer);ringWatchTimer=null;
+ stopGeneratedRingtone();showRingSoundButton(false);
  if(ringAudio){try{ringAudio.pause();ringAudio.currentTime=0;
-  ringAudio.onerror=null;}catch(e){}}}
+  ringAudio.onerror=null;ringAudio.onplaying=null;}catch(e){}}
+ if(ringNativeActive&&!keepNative){ringNativeActive=false;
+  try{if(window.SparkAndroid&&window.SparkAndroid.stopNativeRing)
+   window.SparkAndroid.stopNativeRing();}catch(e){}}}
 window.previewRingtone=()=>{startRingtone('incoming');
  const ms=currentRingtoneId()==='spark'?6000:3200;
  setTimeout(()=>{if(!ringingCall&&!currentCall)stopRingtone();},ms);};
@@ -5299,7 +5567,7 @@ async function startCall(video,primed){
  if(callSm.state!=='idle'||currentCall||ringingCall){
   if(primed)primed.then(r=>{if(r.stream)r.stream.getTracks().forEach(t=>t.stop());}).catch(()=>{});
   return toast('أنت في مكالمة بالفعل، أنهِها أولاً لبدء مكالمة جديدة');}
- callIsVideo=video;callAnsweredAt=0;
+ callIsVideo=video;callAnsweredAt=0;markCallTiming('pending-'+Date.now(),'callPressedAt');
  callSmEv({type:'outgoing',peerId:other.id});
  pendingOutgoingTo=other.id;currentCallPeerId=other.id;
  showCall(other.name,video,other);
@@ -5309,7 +5577,12 @@ async function startCall(video,primed){
   setCallState('جارٍ الاتصال…');
   await awaitMediaBrief(mediaP);
   const offer=await pc.createOffer();await pc.setLocalDescription(offer);
+  const inviteSentAt=Date.now();
   const j=await api('callInvite',{to:other.id,video,offer,chatId:c.id});
+  if(j.callId){markCallTiming(j.callId,'callPressedAt');
+   callTimings[j.callId].stamps.callPressedAt=inviteSentAt;
+   markCallTiming(j.callId,'inviteResponseAt',
+    j.timing?{server:j.timing}:null);}
   pendingOutgoingTo=null;
   if(j.glare){await glareAccept(j,other,video,mediaP);return;}
   currentCall=j.callId;callSmEv({type:'bind',callId:j.callId});
@@ -5774,8 +6047,11 @@ window.requestOverlayPerm=()=>{
   toast('فعّل «السماح بالظهور فوق التطبيقات الأخرى» لـSparkChat ثم ارجع');return;}}catch(e){}
  toast('هذا الإذن لأندرويد فقط؛ على آيفون ويب لا ظهور فوق تطبيقات أخرى');};
 function ringtoneIsPlaying(){
- return !!ringTimer||!!(ringAudio&&!ringAudio.paused&&!ringAudio.ended);}
+ if(!ringKindActive)return false;
+ if(Date.now()-ringStartedAtMs<RING_AUDIBLE_TIMEOUT_MS)return true;
+ return ringAudibleNow();}
 function showIncomingOverlay(inc,waiting){
+ if(inc&&inc.id)markCallTiming(inc.id,'ringingStartedAt');
  const root=$('#incomingCallRoot');if(!root||!inc)return;
  incOverlayCallId=inc.id;window._incoming=inc;
  const name=inc.from?inc.from.name:'متصل';
@@ -5800,6 +6076,7 @@ function showIncomingOverlay(inc,waiting){
   :`<div class="incBtns"><button onclick="answerIncoming(true)">✅ قبول</button>
      <button class="danger" onclick="answerIncoming(false)">رفض</button></div>`;
  root.innerHTML=`<div class="incBox"><div class="callRing">${avatar}</div>
+  <button id="ringSoundBtn" style="display:none;width:100%;max-width:340px;margin:10px auto" onclick="ringSoundTap()">🔊 تشغيل صوت الرنين</button>
   <h3>${esc(name)}</h3><p class="muted">${kind}</p>${parts}${btns}</div>`;
  root.classList.add('show');
  startIncWatchdog();}
@@ -5837,9 +6114,14 @@ function wakeForIncomingCall(inc){
  try{if(plan.focusDesktop)
   window.require('electron').ipcRenderer.send('app:wakeCall');}catch(e){}
  // أندرويد: إشعار مكالمة واردة أصلي بملء الشاشة حيث يسمح الإذن
- try{if(plan.androidFullScreen&&window.SparkAndroid.incomingCall)
-  window.SparkAndroid.incomingCall(
-   inc.from?inc.from.name:'متصل',!!inc.video,inc.id||'');}catch(e){}
+ try{if(plan.androidNativeRing&&window.SparkAndroid.incomingCall
+   &&!currentCall){
+  const nm=inc.from?inc.from.name:'متصل';
+  if(plan.foreground){
+   // المقدمة: نغمة التطبيق أولاً، والأصلي احتياطي عند الصمت
+   ringNativeDeferred={name:nm,video:!!inc.video,id:inc.id||''};
+  }else{ringNativeActive=true;
+   window.SparkAndroid.incomingCall(nm,!!inc.video,inc.id||'');}}}catch(e){}
  // ويب/آيفون والصفحة مخفية: إشعار نظام ثابت حتى الرد/الانتهاء
  try{if(plan.systemNotification&&'Notification' in window&&
    Notification.permission==='granted'){
@@ -5864,7 +6146,11 @@ function replayPendingCallSignals(callId){
  const list=pendingCallSignals[callId]||[];
  if(!list.length)return;
  delete pendingCallSignals[callId];
- list.forEach(x=>seenSignalIds.delete(x.id));
+ // الإشارة المنتظرة لم تُطبق بعد: تُزال من ذاكرة المكرر عند الطرفين
+ // حتى تُعاد فعلاً، وseq الحاسم لا يسقطها (v1.9.1)
+ list.forEach(x=>{seenSignalIds.delete(x.id);
+  const i=callSm.seenSignals.indexOf(x.id);
+  if(i>=0)callSm.seenSignals.splice(i,1);});
  handleCalls({signals:list});}
 function handleCalls(j){
  const ordered=(j.signals||[]).slice().sort((a,b)=>
@@ -5920,6 +6206,7 @@ function handleCalls(j){
    // وصلت الإشارة قبل إنشاء الاتصال: تُحفظ وتُطبق عند جاهزيته
    (pendingCallSignals[s.callId]=pendingCallSignals[s.callId]||[]).push(s);}
   else if(s.type==='answer'&&pc&&s.callId===currentCall){
+   markCallTiming(s.callId,'answerArrivedAt');
    if(pc.signalingState==='stable'){beginMediaLink();return;}
    await pc.setRemoteDescription(s.data);
    for(const c of (iceQueue[s.callId]||[])){try{await pc.addIceCandidate(c);}catch(e){}}
@@ -6024,6 +6311,7 @@ function handleCalls(j){
   hideIncomingOverlay();}
 }
 window.answerIncoming=async accept=>{unlockAudio();const inc=window._incoming;
+ if(inc&&inc.id)markCallTiming(inc.id,accept?'answerPressedAt':'rejectPressedAt');
  if(!inc||window._answering===inc.id)return;window._answering=inc.id;
  setTimeout(()=>{if(window._answering===inc.id)window._answering=null;},3000);
  const primed=accept?primeCallMedia(!!inc.video):null;
