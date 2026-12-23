@@ -2,6 +2,13 @@
 <html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <title>SparkChat</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#07131a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SparkChat">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
 :root{--bg:#0b141a;--panel:#111b21;--panel2:#202c33;--panel3:#182229;--border:#222d34;
 --border2:#2a3942;--text:#e9edef;--muted:#8696a0;--muted2:#aebac1;--accent:#00a884;
@@ -109,6 +116,10 @@ html.kb-open #composer{padding-bottom:10px}
 
 .spinner{width:34px;height:34px;border-radius:50%;border:4px solid var(--border2);border-top-color:var(--accent2);animation:spin .8s linear infinite;flex:none}
 @keyframes spin{to{transform:rotate(360deg)}}
+#splash{position:fixed;top:var(--appTop,0px);left:var(--appLeft,0px);width:var(--appW,100%);height:var(--appH,100dvh);z-index:300;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:linear-gradient(160deg,var(--bg),var(--auth2))}
+#splash .slogo{font-size:84px;animation:splashPulse 1.2s ease-in-out infinite}
+#splash h1{margin:0;font-size:34px}
+@keyframes splashPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
 #loading{position:fixed;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;pointer-events:none}
 #loading .pill{display:flex;gap:14px;align-items:center;background:var(--panel)ee;border:1px solid var(--border2);border-radius:16px;padding:16px 22px;box-shadow:0 10px 40px #000a;font-weight:bold}
 .phoneRow{display:flex;gap:8px;direction:ltr}.phoneRow select{flex:1.15;min-width:0}.phoneRow input{flex:1.6;min-width:0}
@@ -153,7 +164,8 @@ html.kb-open #composer{padding-bottom:10px}
 .storyViewImg{width:100%;max-height:60dvh;object-fit:contain;border-radius:14px;background:#000}
 
 </style></head><body>
-<div id="auth">
+<div id="splash"><div class="slogo">⚡💬</div><h1>SparkChat</h1><div class="spinner"></div></div>
+<div id="auth" class="hidden">
  <div class="card">
   <div class="logo">⚡💬</div><h1>SparkChat</h1>
   <p class="muted" style="text-align:center">شات واتصال صوت وصورة برقم جوالك</p>
@@ -166,7 +178,7 @@ html.kb-open #composer{padding-bottom:10px}
   <div class="phoneRow"><select id="countryCode" title="الدولة"></select>
   <input id="phone" dir="ltr" inputmode="tel" placeholder="530583702" autocomplete="username"></div>
   <label>كلمة المرور</label><input id="password" type="password" autocomplete="current-password">
-  <label style="display:flex;gap:8px;align-items:center"><input id="remember" type="checkbox" checked style="width:auto"> تذكّرني على هذا الجهاز</label>
+  <label style="display:flex;gap:8px;align-items:center"><input id="remember" type="checkbox" checked disabled style="width:auto"> دخول دائم على هذا الجهاز — لن يُطلب تسجيل الدخول مجدداً إلا إن سجّلت خروجك بنفسك</label>
   <button id="authBtn">دخول</button>
   <p class="muted">لا يوجد تحقق SMS: رقم الجوال معرّف حسابك وكلمة المرور حمايتك، فاخترها قوية ولا تشاركها.</p>
   <p class="muted" id="verLine"></p>
@@ -246,7 +258,7 @@ html.kb-open #composer{padding-bottom:10px}
 </div>
 <script>
 'use strict';
-const VERSION='1.6.1', MAX_FILE=8*1024*1024;
+const VERSION='1.7.0', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -435,6 +447,25 @@ function startupAuthDecision(saved){
 function isSessionExpiredError(e){
  return !!e&&/انتهت الجلسة/.test(e.message||'');}
 // REMEMBER-LOGIC-END
+// PERMANENT-LOGIC-START
+function isWrongCredentialsError(e){
+ return !!e&&/الرقم أو كلمة المرور غير صحيحة/.test(e.message||'');}
+function permanentAuthAction(saved,error){
+ if(!saved||!(saved.token||(saved.phone&&saved.password)))
+  return 'manual';
+ if(isWrongCredentialsError(error))return 'manual';
+ return 'stay-and-retry';}
+function backgroundPlan(platform){
+ if(platform==='android')return {mode:'foreground-service',
+  ringsWhenClosed:true,showsOnScreen:true,needsBatteryExemption:true,
+  noteAr:'خدمة خلفية دائمة ترن وتظهر على الشاشة عند مكالمة أو رسالة حتى بعد إغلاق الواجهة وإعادة تشغيل الجهاز.'};
+ if(platform==='desktop')return {mode:'system-tray',
+  ringsWhenClosed:true,showsOnScreen:true,needsBatteryExemption:false,
+  noteAr:'إغلاق النافذة يصغّر البرنامج لصينية النظام ويبقى يعمل ويرن ويظهر عند مكالمة أو رسالة.'};
+ return {mode:'web-open-only',ringsWhenClosed:false,
+  showsOnScreen:false,needsBatteryExemption:false,
+  noteAr:'آيفون/ويب: دخولك دائم، لكن صفحة أُغلقت تماماً لا تستطيع الرنين بلا إشعارات دفع من آبل؛ أبقِ الاختصار مفتوحاً أو في الخلفية القريبة، وعند عودتك يصلك ما فاتك. للرنين الدائم استخدم تطبيق الأندرويد أو سطح المكتب.'};}
+// PERMANENT-LOGIC-END
 // RETRY-LOGIC-START
 const RETRYABLE={login:1,register:1,sync:1,searchUser:1,markRead:1,typing:1,
  version:1,fileDownload:1,callLog:1,callEnd:1,searchMessages:1,react:1,callAck:1,matchContacts:1};
@@ -1181,26 +1212,36 @@ $('#authBtn').onclick=async()=>{
   const body={phone:parsed.intl,password:$('#password').value};
   if(mode==='register')body.name=$('#regName').value.trim();
   const j=await api(mode,body);token=j.token;me=j.me;
-  if($('#remember').checked){
-   savedRemember={phone:parsed.intl,code:parsed.code,local:parsed.local,
-    name:me.name||body.name||'',password:body.password,token};
-   const savedOk=await persistRemember(savedRemember);
-   rememberSaveDesktop(parsed.intl,body.password,me.name||body.name||'');
-   if(!savedOk)setTimeout(()=>toast(
-    '⚠️ تعذّر حفظ تسجيل الدخول على هذا الجهاز؛ قد يطلب الرقم وكلمة المرور عند الفتح التالي. تأكد أن المتصفح لا يحجب التخزين أو التصفح الخاص.'),600);}
-  else{savedRemember=null;await clearPersistedRemember();rememberClearDesktop();}
+  savedRemember={phone:parsed.intl,code:parsed.code,local:parsed.local,
+   name:me.name||body.name||'',password:body.password,token};
+  const savedOk=await persistRemember(savedRemember);
+  rememberSaveDesktop(parsed.intl,body.password,me.name||body.name||'');
+  startBackgroundPresence();
+  if(!savedOk)setTimeout(()=>toast(
+   '⚠️ تعذّر حفظ الدخول الدائم على هذا الجهاز؛ قد يطلب الرقم وكلمة المرور عند الفتح التالي. تأكد أن المتصفح لا يحجب التخزين أو التصفح الخاص.'),600);
   enterApp();
  }catch(e){toast(e.message)}finally{$('#authBtn').disabled=false;hideLoading();}
 };
-$('#remember').onchange=e=>{if(!e.target.checked){
- savedRemember=null;clearPersistedRemember();rememberClearDesktop();
- toast('أُلغي تذكّر الدخول على هذا الجهاز');}};
+$('#remember').onchange=e=>{e.target.checked=true;
+ toast('الدخول دائم على هذا الجهاز؛ الخروج الوحيد هو تسجيل الخروج بنفسك من الإعدادات');};
 async function rememberSaveDesktop(phone,password,name){try{if(window.require){
  const {ipcRenderer}=window.require('electron');
  await ipcRenderer.invoke('remember:save',{phone,password,name,token});}}catch(e){}}
 async function rememberClearDesktop(){try{if(window.require){
  const {ipcRenderer}=window.require('electron');
  await ipcRenderer.invoke('remember:clear');}}catch(e){}}
+function startBackgroundPresence(){try{
+ if(window.SparkAndroid&&window.SparkAndroid.setBackgroundSession&&token)
+  window.SparkAndroid.setBackgroundSession(token,server||'');
+ if(window.require)window.require('electron').ipcRenderer
+  .send('background:loggedIn');
+}catch(e){}}
+function stopBackgroundPresence(){try{
+ if(window.SparkAndroid&&window.SparkAndroid.clearBackgroundSession)
+  window.SparkAndroid.clearBackgroundSession();
+ if(window.require)window.require('electron').ipcRenderer
+  .send('background:loggedOut');
+}catch(e){}}
 function applyRemember(r){
  if(!r)return false;
  const sp=r.code&&r.local?{code:r.code,local:r.local}:splitIntl(r.phone||'');
@@ -1242,7 +1283,7 @@ async function persistRemember(data){
   localStorage.setItem('sparkToken',data.token||'');
   ok=!!loadRemember(localStorage);}catch(e){}
  try{const backup=rememberBackupEncode(localStorage,data);
-  cookieSet('sparkRememberBackup',backup,180);
+  cookieSet('sparkRememberBackup',backup,3650);
   if(cookieGet('sparkRememberBackup')===backup)ok=true;
   idbRemember('set',backup);}catch(e){}
  return ok;}
@@ -1268,19 +1309,25 @@ async function rememberLoad(){
   if(r&&(r.password||r.token)){savedRemember=r;
    applied=applyRemember(r)||applied;}}}catch(e){}
  return applied;}
-let autoLoginTried=false;
+let autoLoginInFlight=false,autoLoginLastTry=0,autoLoginFatal=false;
 async function autoLoginWithSaved(){
- if(autoLoginTried||!savedRemember||!savedRemember.phone||
+ if(autoLoginInFlight||!savedRemember||!savedRemember.phone||
     !savedRemember.password)return false;
- autoLoginTried=true;
+ if(Date.now()-autoLoginLastTry<3000)return false;
+ autoLoginInFlight=true;autoLoginLastTry=Date.now();
  try{const j=await api('login',{phone:savedRemember.phone,
    password:savedRemember.password});
   token=j.token;me=j.me;
   savedRemember={...savedRemember,token:token,
    name:me.name||savedRemember.name||''};
   await persistRemember(savedRemember);
+  rememberSaveDesktop(savedRemember.phone,savedRemember.password,
+   savedRemember.name||'');
+  startBackgroundPresence();
   return true;}
- catch(e){return false;}}
+ catch(e){if(isWrongCredentialsError(e))autoLoginFatal=true;
+  return false;}
+ finally{autoLoginInFlight=false;}}
 let firstSyncDone=false;
 // إن كان الخادم أحدث من هذه النسخة المخزّنة، أعد التحميل مرة واحدة
 // بوسيط كسر تخزين ليلتقط الجوال/آيفون الأحدث تلقائياً عند الفتح.
@@ -1309,7 +1356,12 @@ window.checkUpdatesManual=async()=>{
   if(!maybeReloadForVersion(j.version))
    toast('أنت على أحدث إصدار ('+VERSION+')');}
  catch(e){toast('تعذّر فحص التحديث، تحقق من الإنترنت');}};
-function enterApp(){$('#auth').classList.add('hidden');$('#app').classList.remove('hidden');
+function hideSplash(){$('#splash').classList.add('hidden');}
+function showAuthScreen(){hideSplash();
+ $('#app').classList.add('hidden');
+ $('#auth').classList.remove('hidden');}
+function enterApp(){hideSplash();$('#auth').classList.add('hidden');$('#app').classList.remove('hidden');
+ startBackgroundPresence();
  try{warmRingtoneCache();}catch(e){}
  maybeLock();checkCallReadiness();
  if('Notification' in window&&Notification.permission==='default')Notification.requestPermission();
@@ -1347,9 +1399,15 @@ async function sync(){
   renderSide();if(activeChat)renderChat(false);handleCalls(j);notifyNew(prev,j);
  }catch(e){if(isSessionExpiredError(e)){
    if(await autoLoginWithSaved()){syncing=false;sync();return;}
-   token='';try{localStorage.removeItem('sparkToken');}catch(err){}
-   $('#app').classList.add('hidden');$('#auth').classList.remove('hidden');
-   toast(e.message);}}
+   if(permanentAuthAction(savedRemember,
+       autoLoginFatal?new Error('الرقم أو كلمة المرور غير صحيحة'):e)
+       ==='stay-and-retry'){
+    setTimeout(()=>{if(token||savedRemember)sync();},10000);
+    toast('تعذر الاتصال مؤقتاً، دخولك محفوظ وستُعاد المحاولة تلقائياً');
+   }else{
+    token='';
+    showAuthScreen();
+    toast('تغيّرت كلمة المرور، ادخل بالجديدة مرة واحدة وسيبقى دخولك دائماً');}}}
  // فشل عابر (شبكة/انشغال): الجلسة باقية والمزامنة التالية تعيد المحاولة
  finally{syncing=false;}
 }
@@ -1493,6 +1551,8 @@ function notifyMessageEvent(m){
  if(dec.sound)playNotifSound('message');
  if(dec.vibrate){try{navigator.vibrate&&
   navigator.vibrate([140,60,140]);}catch(e){}}
+ try{if(window.require&&(dec.system||dec.sound))
+  window.require('electron').ipcRenderer.send('app:wakeMessage');}catch(e){}
  if(dec.system)systemNotify(
   'SparkChat — '+(m.chatName||m.fromName||'رسالة جديدة'),
   (m.chatName?(m.fromName+': '):'')+(m.preview||'رسالة جديدة'),
@@ -2548,11 +2608,30 @@ $('#profileBtn').onclick=()=>{
  <button class="ghost" style="flex:none" onclick="previewRingtone()">▶️ معاينة</button></div>
  </div>
 
+ <div class="sect"><h4>♾️ الدخول الدائم والعمل في الخلفية</h4>
+ <p class="muted">${esc(backgroundPlan(window.SparkAndroid?'android':(window.require?'desktop':'web')).noteAr)}</p>
+ <p class="muted">دخولك دائم: لن يطلب البرنامج تسجيل الدخول مجدداً، ولا يخرجك تحديث أو انقطاع أو إغلاق أو إعادة تشغيل جهاز. الخروج الوحيد هو زر «تسجيل الخروج» أسفل هذه الإعدادات بضغطك أنت، وهو يوقف الخلفية ويمسح الحفظ من هذا الجهاز. تنبيه أمني: جهاز مفتوح يعني حساباً مفتوحاً، ففعّل قفل PIN أسفله إن كان غيرك يصل إلى جهازك.</p>
+ ${window.SparkAndroid?'<button class="ghost" style="width:100%" onclick="requestBatteryExemption()">🔋 استثناء SparkChat من تحسين البطارية حتى يرن دائماً</button>':''}
+ ${window.require?'<label style="display:flex;gap:8px"><input type="checkbox" id="startWithWindows" style="width:auto"> بدء SparkChat مع ويندوز والبقاء في صينية النظام</label><p class="muted">إغلاق النافذة يصغّرها لصينية النظام ولا يخرجك؛ الخروج الحقيقي من قائمة أيقونة الصينية فقط.</p>':''}
+ </div>
+ <div class="sect"><h4>📲 الرنين والصفحة مغلقة (آيفون/أندرويد) — جسر ntfy المجاني</h4>
+ <p class="muted">صفحة الويب المغلقة تماماً على آيفون لا تستطيع الرنين وحدها. الحل العملي الذي يعمل وهي مغلقة: تطبيق <b>ntfy</b> المجاني يستقبل تنبيهاً عالي الأولوية بصوت عند مكالمة واردة أو رسالة، فتفتح SparkChat وترد. لا يُرسل عبر الجسر نص رسالتك، فقط «مكالمة واردة/رسالة جديدة في SparkChat» واسم المتصل ما لم تخفِ محتوى الإشعارات.</p>
+ <p class="muted">١) ثبّت تطبيق ntfy من متجر آيفون/أندرويد (ابحث «ntfy»). ٢) اضغط «إظهار موضوعي السري» وانسخه. ٣) في ntfy اضغط + والاشتراك في موضوع والصق الموضوع. ٤) اضغط «تنبيه تجريبي» هنا فيصلك صوت على جوالك حتى وSparkChat مغلق. ٥) عند وصول مكالمة يرن ntfy، افتح SparkChat من الشاشة الرئيسية ورد.</p>
+ <p class="muted">⚠️ اسم الموضوع سرّي ككلمة مرور: من يعرفه يستطيع إزعاجك بتنبيهات، فلا تشاركه مع أحد. «تغيير الموضوع» يلغي القديم فوراً. تسجيل الخروج يوقف الجسر.</p>
+ <div class="row"><button class="ghost" onclick="showNtfyTopic()">🔑 إظهار موضوعي السري</button>
+ <button class="ghost" onclick="ntfyAction('ntfyTest')">🔔 تنبيه تجريبي</button></div>
+ <div class="row"><button class="ghost" onclick="ntfyAction('ntfyReset')">تغيير الموضوع</button>
+ <button class="ghost" onclick="ntfyAction('ntfyOff')">إيقاف الجسر</button></div>
+ <p class="muted" id="ntfyState"></p>
+ <p class="muted">تثبيت SparkChat على الشاشة الرئيسية (PWA): في سفاري اضغط «مشاركة» ثم «إضافة إلى الشاشة الرئيسية»، وافتحه من أيقونته دائماً؛ هذا شرط آبل لإشعارات الويب. ثم اضغط الزر التالي واسمح بالإشعارات:</p>
+ <button class="ghost" style="width:100%" onclick="enableWebPush()">🔔 تفعيل إشعارات الويب على هذا الجهاز</button>
+ <p class="muted" id="pushState"></p>
+ </div>
  <div class="sect"><h4>🔒 قفل التطبيق والملفات</h4>
  <label style="display:flex;gap:8px"><input type="checkbox" id="compressImg" style="width:auto"
   ${localStorage.getItem('sparkCompress')!=='0'?'checked':''}>
   ضغط الصور الكبيرة قبل الرفع لتسريع الإرسال</label>
- <p class="muted">${localStorage.getItem('sparkPin')?'قفل التطبيق مفعّل برقم سري على هذا الجهاز.':'قفل التطبيق غير مفعّل.'}</p>
+ <p class="muted">${localStorage.getItem('sparkPin')?'قفل التطبيق مفعّل برقم سري على هذا الجهاز.':'⚠️ قفل التطبيق غير مفعّل، ودخولك دائم: من يفتح جهازك يفتح حسابك. فعّل قفل PIN الآن.'}</p>
  <div class="row">
   <button class="ghost" onclick="setAppPin()">${localStorage.getItem('sparkPin')?'تغيير الرقم السري':'تفعيل قفل برقم سري'}</button>
   ${localStorage.getItem('sparkPin')?'<button class="ghost" onclick="removeAppPin()">إلغاء القفل</button>':''}
@@ -2580,6 +2659,12 @@ $('#profileBtn').onclick=()=>{
   'notifDnd'].forEach(id=>{$('#'+id).onchange=saveNotif;
    if(id==='notifVolume')$('#'+id).oninput=saveNotif;});
  updateNotifPermState();
+ const sww=$('#startWithWindows');
+ if(sww&&window.require){const ipc=window.require('electron').ipcRenderer;
+  ipc.invoke('background:getPrefs').then(pr=>{
+   if(pr)sww.checked=pr.startWithWindows!==false;}).catch(()=>{});
+  sww.onchange=()=>ipc.invoke('background:setPrefs',
+   {startWithWindows:sww.checked});}
  $('#compressImg').onchange=e=>localStorage.setItem('sparkCompress',e.target.checked?'1':'0');
  ['micSel','camSel','spkSel'].forEach(id=>{
   $('#'+id).onchange=()=>{saveDevicePrefs();if(id!=='spkSel')prepareDevices(true);};});
@@ -2756,6 +2841,56 @@ function updateNotifPermState(){
  else el.textContent='إذن إشعارات النظام: '+
   ({granted:'ممنوح ✅',denied:'مرفوض — فعّله من إعدادات المتصفح/الموقع',
     default:'لم يُطلب بعد'}[Notification.permission]||Notification.permission);}
+window.requestBatteryExemption=()=>{try{
+ if(window.SparkAndroid&&window.SparkAndroid.requestBatteryExemption)
+  window.SparkAndroid.requestBatteryExemption();
+ else toast('هذا الزر لتطبيق أندرويد');}catch(e){}};
+
+// جسر ntfy + دفع الويب (v1.7.0)
+async function ntfyAction(action){
+ try{const r=await api(action,{});
+  const el=$('#ntfyState');
+  if(el)el.textContent=r.enabled
+   ?'الجسر يعمل ✅ الموضوع السري: '+r.topic
+   :'الجسر متوقف. الموضوع السري: '+r.topic;
+  if(action==='ntfyTest')toast(r.sent
+   ?'أُرسل التنبيه التجريبي إلى ntfy 🔔':'تعذّر إرسال التنبيه');
+  if(action==='ntfyReset')toast('غُيّر الموضوع، اشترك في الجديد داخل ntfy');
+  if(action==='ntfyOff')toast('أُوقف جسر ntfy');
+  return r;
+ }catch(e){toast(e.message);}}
+window.ntfyAction=ntfyAction;
+async function showNtfyTopic(){
+ const r=await ntfyAction('ntfyGet');if(!r)return;
+ try{await navigator.clipboard.writeText(r.topic);
+  toast('نُسخ موضوعك السري، الصقه في تطبيق ntfy');}
+ catch(e){toast('موضوعك السري ظاهر أسفل القسم');}}
+window.showNtfyTopic=showNtfyTopic;
+const VAPID_PUBLIC_KEY='BM_4FG4Chk1WaANkIGG3BXEePfwI1Kq29FakVkqWXPzBDiEcZagyvCSrgYg1oVkRDILRPmVapCCMlBmkLqSer-I';
+function urlB64ToBytes(b64){
+ const pad='='.repeat((4-b64.length%4)%4);
+ const raw=atob((b64+pad).replace(/-/g,'+').replace(/_/g,'/'));
+ const out=new Uint8Array(raw.length);
+ for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);
+ return out;}
+async function enableWebPush(){
+ const el=$('#pushState');
+ try{
+  if(!('serviceWorker' in navigator)||!('PushManager' in window))
+   throw new Error('هذا المتصفح لا يدعم إشعارات الويب؛ على آيفون ثبّت SparkChat على الشاشة الرئيسية وافتحه من أيقونته أولاً');
+  const reg=await navigator.serviceWorker.register('sw.js');
+  const perm=await Notification.requestPermission();
+  if(perm!=='granted')throw new Error('لم يُسمح بالإشعارات على هذا الجهاز');
+  let sub=await reg.pushManager.getSubscription();
+  if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,
+   applicationServerKey:urlB64ToBytes(VAPID_PUBLIC_KEY)});
+  await api('pushSubscribe',{subscription:sub.toJSON()});
+  if(el)el.textContent='اشتراك إشعارات الويب محفوظ على حسابك ✅';
+  toast('حُفظ اشتراك إشعارات الويب ✅');
+ }catch(e){if(el)el.textContent=e.message;toast(e.message);}}
+window.enableWebPush=enableWebPush;
+if('serviceWorker' in navigator&&location.protocol==='https:'){
+ navigator.serviceWorker.register('sw.js').catch(()=>{});}
 window.requestNotifPermission=async()=>{
  unlockAudio();
  try{if(window.SparkAndroid&&window.SparkAndroid.requestNotifications)
@@ -2777,11 +2912,14 @@ window.saveProfile=async()=>{try{await api('updateProfile',{name:$('#profName').
   status:$('#privStatus').value,readReceipts:$('#privReceipts').checked,
   hideNotifContent:$('#privHideNotif').checked}});
  stopPreview();closeModal();sync();toast('حُفظت الإعدادات والخصوصية');}catch(e){toast(e.message)}};
-window.logout=async()=>{try{await api('logout');}catch(e){}
+window.logout=async()=>{
+ if(!confirm('تسجيل الخروج؟ هذا هو الخروج الوحيد: سيتوقف البرنامج عن العمل في الخلفية والرنين على هذا الجهاز حتى تسجّل دخولك من جديد.'))return;
+ try{await api('logout');}catch(e){}
+ stopBackgroundPresence();
  token='';savedRemember=null;await clearPersistedRemember();
  rememberClearDesktop();location.reload();};
 window.deleteAccount=async()=>{const p=prompt('حذف الحساب نهائياً. أدخل كلمة المرور للتأكيد:');if(!p)return;
- try{await api('deleteAccount',{password:p});token='';savedRemember=null;
+ try{await api('deleteAccount',{password:p});stopBackgroundPresence();token='';savedRemember=null;
   await clearPersistedRemember();rememberClearDesktop();location.reload();}
  catch(e){toast(e.message)}};
 // ---- خيارات المحادثة والبحث ----
@@ -3873,7 +4011,7 @@ async function checkUpdate(){
  await rememberLoad();
  const decision=startupAuthDecision(
   savedRemember?{...savedRemember,token:token||savedRemember.token}:null);
- if(server&&decision!=='manual'){showLoading('جارٍ تسجيل الدخول…');
+ if(server&&decision!=='manual'){/* شاشة بداية بالشعار فقط، والدخول في الخلفية */
   try{
    if(decision==='password')await autoLoginWithSaved();
    let j;
@@ -3887,12 +4025,18 @@ async function checkUpdate(){
    (j.signals||[]).forEach(sg=>{seenSignalIds.add(sg.id);if(sg.t>sinceSignal)sinceSignal=sg.t;});
    firstSyncDone=true;enterApp();return;
   }catch(e){
-   if(!isSessionExpiredError(e)&&token)
-    setTimeout(()=>location.reload(),8000);
-   toast(isSessionExpiredError(e)
-    ?'انتهت الجلسة، اضغط «دخول» وستدخل مباشرة'
-    :'تعذر الاتصال مؤقتاً، جلستك محفوظة وستُعاد المحاولة تلقائياً');
+   if(permanentAuthAction(savedRemember,
+       autoLoginFatal?new Error('الرقم أو كلمة المرور غير صحيحة'):e)
+       ==='stay-and-retry'){
+    firstSyncDone=true;enterApp();
+    toast('تعذر الاتصال مؤقتاً، دخولك محفوظ وستُعاد المحاولة تلقائياً');
+    return;
+   }
+   showAuthScreen();
+   toast('تغيّرت كلمة المرور، ادخل بالجديدة مرة واحدة وسيبقى دخولك دائماً');
   }finally{hideLoading();}}
+ // أول مرة فقط (لا دخول محفوظ): شاشة الدخول بعد شاشة البداية
+ showAuthScreen();
  if(!server)$('#serverBox').classList.remove('hidden');
 })();
 
