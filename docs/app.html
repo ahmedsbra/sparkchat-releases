@@ -395,7 +395,7 @@ html[data-chat-style="birds"] #chatView .topbar .iconbtn{color:#14532d}
 </div>
 <script>
 'use strict';
-const VERSION='1.8.6', MAX_FILE=8*1024*1024;
+const VERSION='1.8.7', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -1295,7 +1295,7 @@ function glareVideoDecision(existingVideo,myVideo){
 // بالمعرف والتسلسل، والعداد يبدأ مرة واحدة فقط.
 const CALL_STATES=['idle','calling','ringing','connecting','in-call','ended'];
 function createCallMachine(){
- return {state:'idle',callId:null,peerId:null,answeredAt:0,seq:0,
+ return {state:'idle',callId:null,peerId:null,answeredAt:0,seq:0,seqCallId:null,
   endedIds:[],seenSignals:[]};}
 function callSmEnded(m,id){return !!id&&m.endedIds.includes(id);}
 // قرار مكالمة واردة: ring فقط من idle؛ نفس المكالمة أو نفس الطرف
@@ -1367,8 +1367,13 @@ function callSmSignalDecision(m,sig,waitingId){
  if(m.callId&&sig.callId!==m.callId&&sig.callId!==waitingId)
   return 'ignore-other-call';
  if(typeof sig.seq==='number'&&sig.seq&&m.callId===sig.callId){
-  if(sig.seq<=m.seq)return 'ignore-stale-seq';
-  m.seq=sig.seq;}
+  // seq يبدأ من الصفر في كل مكالمة على الخادم، فلا يقارن بمكالمة سابقة
+  if(m.seqCallId!==sig.callId){m.seqCallId=sig.callId;m.seq=0;}
+  // إشارات حاسمة قد تصل بعد ICE أعلى تسلسلاً، فلا تُسقط أبداً بسبب seq
+  var critical=['answer','reoffer','reanswer','end','glare','linkRetry']
+    .includes(sig.type);
+  if(sig.seq<=m.seq&&!critical)return 'ignore-stale-seq';
+  if(sig.seq>m.seq)m.seq=sig.seq;}
  if(sig.id){m.seenSignals.push(sig.id);
   if(m.seenSignals.length>300)m.seenSignals.shift();}
  return 'handle';}
