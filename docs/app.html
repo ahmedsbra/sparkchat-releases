@@ -155,6 +155,14 @@ html.kb-open #composer{padding-bottom:10px}
 .modal .box{background:var(--panel);border-radius:16px;padding:22px;width:min(520px,100%);max-height:92dvh;overflow:auto}
 .row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.listItem{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)}
 #toast{position:fixed;bottom:24px;inset-inline-start:50%;transform:translateX(50%);background:var(--text);color:var(--panel);padding:12px 20px;border-radius:12px;z-index:99;display:none;max-width:92vw;text-align:center}
+/* v1.8.2: شاشة مكالمة واردة مستقلة فوق كل شيء داخل البرنامج،
+   لا تغلقها النوافذ العامة ولا النقر خارجها ولا زر الرجوع،
+   وتبقى حتى الرد أو الرفض أو انتهاء الرنين. */
+#incomingCallRoot{position:fixed;top:var(--appTop,0px);left:var(--appLeft,0px);width:var(--appW,100%);height:var(--appH,100dvh);z-index:190;display:none;background:#07131af2;color:#fff;align-items:center;justify-content:center;padding:18px}
+#incomingCallRoot.show{display:flex}
+#incomingCallRoot .incBox{text-align:center;max-width:420px;width:100%}
+#incomingCallRoot .incBtns{display:flex;gap:18px;justify-content:center;margin-top:22px}
+#incomingCallRoot .incBtns button{flex:1;max-width:170px;padding:16px 10px;font-size:18px;border-radius:999px}
 #callUi{position:fixed;inset:0;background:#07131a;color:#ffffff;z-index:80;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
 #callName{color:#ffffff;text-shadow:0 1px 8px #000c}
 #callType{color:#cfe3da!important;text-shadow:0 1px 6px #000c}
@@ -360,7 +368,7 @@ html[data-chat-style="birds"] #chatView .topbar .iconbtn{color:#14532d}
  <p class="muted">أدخل الرقم السري لفتح التطبيق على هذا الجهاز</p>
  <input id="lockPin" type="password" inputmode="numeric" placeholder="الرقم السري" style="text-align:center">
  <button id="lockBtn">فتح</button><p class="muted" id="lockMsg"></p></div></div>
-<div id="modalRoot"></div><div id="toast"></div>
+<div id="modalRoot"></div><div id="incomingCallRoot" role="alertdialog" aria-label="مكالمة واردة"></div><div id="toast"></div>
 <div id="loading" class="hidden"><div class="pill"><div class="spinner"></div><span id="loadingText">جارٍ التحميل…</span></div></div>
 <div id="callUi" class="hidden">
  <video id="remoteVideo" autoplay playsinline></video>
@@ -386,7 +394,7 @@ html[data-chat-style="birds"] #chatView .topbar .iconbtn{color:#14532d}
 </div>
 <script>
 'use strict';
-const VERSION='1.8.1', MAX_FILE=8*1024*1024;
+const VERSION='1.8.2', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -1547,6 +1555,28 @@ function incomingWakePlan(o){
   wakeLock:true,
   // آيفون ويب لا يوقظ صفحة مغلقة تماماً بلا إشعارات دفع
   closedPageWake:false};}
+// v1.8.2: تزامن شاشة الرنين والصوت — لا رنين بلا شاشة ولا شاشة
+// بلا رنين، وغياب عابر في استطلاع واحد لا يُخفي الشاشة ولا يوقف
+// الرنين؛ الانتهاء الحقيقي وحده يوقف الاثنين معاً.
+function ringSyncDecision(o){
+ o=o||{};
+ if(o.ringing&&!o.overlayVisible)return 'reshow-overlay';
+ if(o.ringing&&!o.ringtonePlaying)return 'restart-ringtone';
+ if(!o.ringing&&o.overlayVisible)return 'hide-overlay';
+ if(!o.ringing&&o.ringtonePlaying)return 'stop-ringtone';
+ return 'in-sync';}
+function missedGraceDecision(missingPolls){
+ // ٣ استطلاعات متتالية بلا مكالمة = انتهت فعلاً؛ أقل من ذلك عابر
+ return (missingPolls||0)>=3?'missed':'keep-ringing';}
+function incomingOverlayPlan(o){
+ o=o||{};
+ return {aboveAllInApp:true,backdropClose:false,backClose:false,
+  untilAnswerRejectOrEnd:true,
+  androidFullScreenActivity:!!o.android,
+  desktopAlwaysOnTop:!!o.electron,
+  // آيفون ويب: لا ظهور فوق تطبيقات أخرى من صفحة ويب أبداً
+  aboveOtherApps:!!(o.android||o.electron),
+  iphoneAboveOtherApps:false};}
 function unreadBadgeText(n){
  n=Math.max(0,Number(n)||0);
  return n?(n>99?'99+':String(n)):'';}
@@ -1962,7 +1992,7 @@ function systemNotify(title,body,tag,onClick){
  try{
   if('Notification' in window&&Notification.permission==='granted'){
    const n=new Notification(title,{body,tag:tag||undefined,
-    renotify:!!tag,requireInteraction:false});
+    renotify:!!tag,requireInteraction:!!(tag&&tag.startsWith('msg-'))});
    n.onclick=()=>{try{window.focus();}catch(e){}
     if(onClick)onClick();n.close();};
    return true;}
@@ -3596,6 +3626,9 @@ $('#profileBtn').onclick=()=>{
  <div class="row"><button class="ghost" onclick="ntfyAction('ntfyReset')">تغيير الموضوع</button>
  <button class="ghost" onclick="ntfyAction('ntfyOff')">إيقاف الجسر</button></div>
  <p class="muted" id="ntfyState"></p>
+ <div class="sect"><h4>📞 شاشة المكالمة الواردة فوق كل التطبيقات (v1.8.2)</h4>
+ <p class="muted">أندرويد: تظهر مكالمة واردة بملء الشاشة فوق قفل الشاشة والتطبيقات وتبقى ترن حتى ترد أو ترفض، وزرا الرد والرفض يعملان من الشاشة والإشعار. إن لم تظهر فوق التطبيقات ففعّل إذن «الظهور فوق التطبيقات الأخرى» وإذن «ملء الشاشة للمكالمات» من الزر التالي. سطح المكتب: نافذة الرنين دائماً في المقدمة حتى الرد أو الرفض. آيفون ويب بصدق: لا تستطيع صفحة ويب الظهور فوق تطبيقات أخرى ولا الرنين وهي مغلقة؛ أقصى ممكن تنبيه ntfy أعلاه وشاشة رنين ثابتة عند فتح SparkChat.</p>
+ <button class="ghost" onclick="requestOverlayPerm()">🔓 تفعيل الظهور فوق التطبيقات (أندرويد)</button></div>
  <p class="muted">تثبيت SparkChat على الشاشة الرئيسية (PWA): في سفاري اضغط «مشاركة» ثم «إضافة إلى الشاشة الرئيسية»، وافتحه من أيقونته دائماً؛ هذا شرط آبل لإشعارات الويب. ثم اضغط الزر التالي واسمح بالإشعارات:</p>
  <button class="ghost" style="width:100%" onclick="enableWebPush()">🔔 تفعيل إشعارات الويب على هذا الجهاز</button>
  <p class="muted" id="pushState"></p>
@@ -4991,6 +5024,65 @@ window.addParticipant=async userId=>{
   sync();
  }catch(e){toast(e.message);sync();}};
 let ringingCall=null,callWakeNotif=null,wakeLockObj=null;
+let incMissingPolls=0,incWatchdog=null,incOverlayCallId='';
+window.requestOverlayPerm=()=>{
+ try{if(window.SparkAndroid&&window.SparkAndroid.requestOverlayPermission){
+  window.SparkAndroid.requestOverlayPermission();
+  toast('فعّل «السماح بالظهور فوق التطبيقات الأخرى» لـSparkChat ثم ارجع');return;}}catch(e){}
+ toast('هذا الإذن لأندرويد فقط؛ على آيفون ويب لا ظهور فوق تطبيقات أخرى');};
+function ringtoneIsPlaying(){
+ return !!ringTimer||!!(ringAudio&&!ringAudio.paused&&!ringAudio.ended);}
+function showIncomingOverlay(inc,waiting){
+ const root=$('#incomingCallRoot');if(!root||!inc)return;
+ incOverlayCallId=inc.id;window._incoming=inc;
+ const name=inc.from?inc.from.name:'متصل';
+ const avatar=inc.from&&inc.from.avatar
+  ?`<img src="${inc.from.avatar}">`
+  :`<div id="callAvatar">${inc.video?'📹':'📞'}</div>`;
+ const kind=waiting
+  ?(inc.video?'مكالمة فيديو واردة أثناء مكالمتك الحالية'
+             :'مكالمة صوتية واردة أثناء مكالمتك الحالية')
+  :(inc.group?(inc.video?'مكالمة فيديو جماعية واردة'
+                         :'مكالمة صوتية جماعية واردة')
+             :(inc.video?'مكالمة فيديو واردة':'مكالمة صوتية واردة'));
+ const parts=(inc.group&&inc.participants)
+  ?'<p class="muted">المشاركون: '+inc.participants
+    .filter(p=>p.status==='active'||p.status==='ringing')
+    .map(p=>esc(p.user?p.user.name:'')).join('، ')+'</p>':'';
+ const btns=waiting
+  ?`<div class="incBtns" style="flex-direction:column;align-items:center">
+     <button style="width:100%;max-width:340px" onclick="mergeWaiting()">➕ ضمّه إلى المكالمة الحالية</button>
+     <button class="ghost" style="width:100%;max-width:340px" onclick="endCurrentAndAnswer()">إنهاء الحالية والرد عليه</button>
+     <button class="danger" style="width:100%;max-width:340px" onclick="rejectWaiting()">رفض الواردة</button></div>`
+  :`<div class="incBtns"><button onclick="answerIncoming(true)">✅ قبول</button>
+     <button class="danger" onclick="answerIncoming(false)">رفض</button></div>`;
+ root.innerHTML=`<div class="incBox"><div class="callRing">${avatar}</div>
+  <h3>${esc(name)}</h3><p class="muted">${kind}</p>${parts}${btns}</div>`;
+ root.classList.add('show');
+ startIncWatchdog();}
+function hideIncomingOverlay(){
+ const root=$('#incomingCallRoot');
+ if(root){root.classList.remove('show');root.innerHTML='';}
+ incOverlayCallId='';stopIncWatchdog();}
+function startIncWatchdog(){
+ if(incWatchdog)return;
+ // حارس تزامن: إن أُخفيت الشاشة قسراً أعد إظهارها، وإن توقف
+ // الصوت والرنين قائم أعد تشغيله، حتى الرد/الرفض/الانتهاء.
+ incWatchdog=setInterval(()=>{
+  const ringing=!!(ringingCall||waitingCallId);
+  const root=$('#incomingCallRoot');
+  const act=ringSyncDecision({ringing,
+   overlayVisible:!!(root&&root.classList.contains('show')),
+   ringtonePlaying:ringtoneIsPlaying()});
+  if(act==='reshow-overlay'&&window._incoming)
+   showIncomingOverlay(window._incoming,!!waitingCallId);
+  else if(act==='restart-ringtone'&&ringingCall)
+   startRingtone('incoming');
+  else if(act==='hide-overlay')hideIncomingOverlay();
+  else if(act==='stop-ringtone')stopRingtone();
+ },700);}
+function stopIncWatchdog(){
+ if(incWatchdog){clearInterval(incWatchdog);incWatchdog=null;}}
 function wakeForIncomingCall(inc){
  const plan=incomingWakePlan({
   hidden:document.visibilityState==='hidden',
@@ -5002,7 +5094,7 @@ function wakeForIncomingCall(inc){
  // أندرويد: إشعار مكالمة واردة أصلي بملء الشاشة حيث يسمح الإذن
  try{if(plan.androidFullScreen&&window.SparkAndroid.incomingCall)
   window.SparkAndroid.incomingCall(
-   inc.from?inc.from.name:'متصل',!!inc.video);}catch(e){}
+   inc.from?inc.from.name:'متصل',!!inc.video,inc.id||'');}catch(e){}
  // ويب/آيفون والصفحة مخفية: إشعار نظام ثابت حتى الرد/الانتهاء
  try{if(plan.systemNotification&&'Notification' in window&&
    Notification.permission==='granted'){
@@ -5058,7 +5150,7 @@ function handleCalls(j){
   if(s.type==='merged'&&s.data&&s.data.roomId){
    // ضُممت إلى مكالمة جماعية: انضم للغرفة بنفس الميكروفون/الكاميرا
    const keepStream=localStream;
-   detachOneToOneKeepStream();stopRingtone();ringingCall=null;closeModal();
+   detachOneToOneKeepStream();stopRingtone();ringingCall=null;hideIncomingOverlay();
    toast('انضممت إلى مكالمة جماعية');
    await joinGroupCall(s.data.roomId,!!s.data.video,keepStream);
    return;}
@@ -5105,38 +5197,31 @@ function handleCalls(j){
   callSmLoad().id===(incRaw&&incRaw.id);
  if(inc&&!ackedCalls.has(inc.id)){ackedCalls.add(inc.id);
   api('callAck',{callId:inc.id}).catch(()=>{});}
- if(!inc&&ringingCall&&!currentCall){ringingCall=null;stopRingtone();clearCallWake();closeModal();toast('مكالمة فائتة');}
+ if(inc)incMissingPolls=0;
+ if(!inc&&ringingCall&&!currentCall){
+  // غياب عابر في استطلاع لا يخفي الشاشة ولا يوقف الرنين
+  incMissingPolls++;
+  if(missedGraceDecision(incMissingPolls)==='missed'){
+   incMissingPolls=0;ringingCall=null;stopRingtone();clearCallWake();
+   hideIncomingOverlay();toast('مكالمة فائتة');}}
  if(inc&&currentCall&&inc.id!==currentCall&&waitingCallId!==inc.id){
   // مكالمة واردة أثناء مكالمة قائمة: ضم أو رفض أو إنهاء الحالية والرد
   waitingCallId=inc.id;window._incoming=inc;beep();wakeForIncomingCall(inc);
   try{if(navigator.vibrate)navigator.vibrate([200,100,200]);}catch(e){}
-  modal(`<div style="text-align:center">
-  <div class="callRing">${inc.from&&inc.from.avatar?`<img src="${inc.from.avatar}">`
-    :`<div id="callAvatar">${inc.video?'📹':'📞'}</div>`}</div>
-  <h3>${esc(inc.from?inc.from.name:'متصل')}</h3>
-  <p class="muted">${inc.video?'مكالمة فيديو':'مكالمة صوتية'} واردة أثناء مكالمتك الحالية</p>
-  <button style="width:100%;margin:6px 0" onclick="mergeWaiting()">➕ ضمّه إلى المكالمة الحالية</button>
-  <button class="ghost" style="width:100%;margin:6px 0" onclick="endCurrentAndAnswer()">إنهاء الحالية والرد عليه</button>
-  <button class="danger" style="width:100%;margin:6px 0" onclick="rejectWaiting()">رفض الواردة</button>
-  </div>`);}
- if(!inc&&waitingCallId){waitingCallId=null;closeModal();}
+  showIncomingOverlay(inc,true);}
+ if(!inc&&waitingCallId){waitingCallId=null;hideIncomingOverlay();}
  if(inc&&!currentCall&&ringingCall!==inc.id){ringingCall=inc.id;
   if(callSm.state==='idle')callSmEv({type:'invite',inc});
   if(!incRestored){startRingtone('incoming');
    try{if(navigator.vibrate)navigator.vibrate([250,120,250,120,250]);}catch(e){}
    wakeForIncomingCall(inc);}
-  modal(`<div style="text-align:center">
-  <div class="callRing">${inc.from.avatar?`<img src="${inc.from.avatar}">`
-    :`<div id="callAvatar">${inc.video?'📹':'📞'}</div>`}</div>
-  <h3>${esc(inc.from.name)}</h3><p class="muted">${inc.group
-    ?(inc.video?'مكالمة فيديو جماعية واردة':'مكالمة صوتية جماعية واردة')
-    :(inc.video?'مكالمة فيديو واردة':'مكالمة صوتية واردة')}</p>
-  ${inc.group&&inc.participants?'<p class="muted">المشاركون: '+
-    inc.participants.filter(p=>p.status==='active'||p.status==='ringing')
-     .map(p=>esc(p.user?p.user.name:'')).join('، ')+'</p>':''}
-  <div class="row"><button onclick="answerIncoming(true)">✅ قبول</button>
-  <button class="danger" onclick="answerIncoming(false)">رفض</button></div></div>`);
-  window._incoming=inc;}
+  showIncomingOverlay(inc,false);}
+ else if(inc&&!currentCall&&ringingCall===inc.id){
+  // الرنين قائم: تأكد كل استطلاع أن الشاشة ظاهرة فوق كل شيء
+  const root=$('#incomingCallRoot');
+  if(!root||!root.classList.contains('show')
+     ||incOverlayCallId!==inc.id)
+   showIncomingOverlay(inc,false);}
  const mine=(j.calls||[]).find(c=>c.id===currentCall);
  if(mine&&mine.status==='rejected'){toast('رُفضت المكالمة');cleanupCall();sync();}
 }
@@ -5144,21 +5229,21 @@ window.answerIncoming=async accept=>{unlockAudio();const inc=window._incoming;
  if(!inc||window._answering===inc.id)return;window._answering=inc.id;
  setTimeout(()=>{if(window._answering===inc.id)window._answering=null;},3000);
  const primed=accept?primeCallMedia(!!inc.video):null;
- closeModal();ringingCall=null;stopRingtone();clearCallWake();
+ hideIncomingOverlay();ringingCall=null;stopRingtone();clearCallWake();
  if(accept&&inc.group)joinGroupCall(inc.id,!!inc.video,null,primed);
  else if(accept)acceptCall(inc,primed);
  else{try{await api('callRespond',{callId:inc.id,accept:false});}catch(e){}sync();}};
-window.rejectWaiting=async()=>{const inc=window._incoming;waitingCallId=null;closeModal();clearCallWake();
+window.rejectWaiting=async()=>{const inc=window._incoming;waitingCallId=null;hideIncomingOverlay();clearCallWake();
  try{await api('callRespond',{callId:inc.id,accept:false});}catch(e){}
  toast('رُفضت المكالمة الواردة');sync();};
 window.endCurrentAndAnswer=async()=>{unlockAudio();const inc=window._incoming;
  const primed=primeCallMedia(!!inc.video);
- waitingCallId=null;closeModal();
+ waitingCallId=null;hideIncomingOverlay();
  await endCall(true);
  if(inc.group)joinGroupCall(inc.id,!!inc.video,null,primed);
  else acceptCall(inc,primed);};
 window.mergeWaiting=async()=>{const inc=window._incoming;
- waitingCallId=null;closeModal();
+ waitingCallId=null;hideIncomingOverlay();
  const keepStream=localStream;
  try{const j=await api('callMerge',{currentCallId:currentCall,incomingCallId:inc.id});
   detachOneToOneKeepStream();
