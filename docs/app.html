@@ -395,7 +395,7 @@ html[data-chat-style="birds"] #chatView .topbar .iconbtn{color:#14532d}
 </div>
 <script>
 'use strict';
-const VERSION='1.9.4', MAX_FILE=8*1024*1024;
+const VERSION='1.9.5', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -6097,6 +6097,10 @@ window.addParticipant=async userId=>{
   sync();
  }catch(e){toast(e.message);sync();}};
 let ringingCall=null,callWakeNotif=null,wakeLockObj=null;
+// v1.9.5: قرار قبول/رفض من إشعار أندرويد أو شاشته الأصلية قد
+// يصل قبل مزامنة الصفحة للمكالمة؛ يُحفظ بمعرفها ويُطبق فور
+// وصولها، فلا يضيع القبول ولا تظهر شاشة قبول ثانية ترن.
+let nativePendingAnswer=null,nativeAnsweredCallId='';
 let incMissingPolls=0,incWatchdog=null,incOverlayCallId='';
 window.requestOverlayPerm=()=>{
  try{if(window.SparkAndroid&&window.SparkAndroid.requestOverlayPermission){
@@ -6334,6 +6338,14 @@ function handleCalls(j){
   callSmLoad().id===(incRaw&&incRaw.id);
  if(inc&&!ackedCalls.has(inc.id)){ackedCalls.add(inc.id);
   api('callAck',{callId:inc.id}).catch(()=>{});}
+ if(nativePendingAnswer&&Date.now()-nativePendingAnswer.at>45000)
+  nativePendingAnswer=null;
+ if(inc&&nativePendingAnswer&&!currentCall&&
+    (!nativePendingAnswer.callId||nativePendingAnswer.callId===inc.id)){
+  const pa=nativePendingAnswer;nativePendingAnswer=null;
+  nativeAnsweredCallId=inc.id;window._incoming=inc;ringingCall=inc.id;
+  if(callSm.state==='idle')callSmEv({type:'invite',inc});
+  window.answerIncoming(pa.accept,inc.id);}
  if(inc)incMissingPolls=0;
  if(!inc&&ringingCall&&!currentCall){
   // غياب عابر في استطلاع لا يخفي الشاشة ولا يوقف الرنين
@@ -6347,13 +6359,13 @@ function handleCalls(j){
   try{if(navigator.vibrate)navigator.vibrate([200,100,200]);}catch(e){}
   showIncomingOverlay(inc,true);}
  if(!inc&&waitingCallId){waitingCallId=null;hideIncomingOverlay();}
- if(inc&&!currentCall&&ringingCall!==inc.id){ringingCall=inc.id;
+ if(inc&&!currentCall&&ringingCall!==inc.id&&inc.id!==nativeAnsweredCallId){ringingCall=inc.id;
   if(callSm.state==='idle')callSmEv({type:'invite',inc});
   if(!incRestored){startRingtone('incoming');
    try{if(navigator.vibrate)navigator.vibrate([250,120,250,120,250]);}catch(e){}
    wakeForIncomingCall(inc);}
   showIncomingOverlay(inc,false);}
- else if(inc&&!currentCall&&ringingCall===inc.id){
+ else if(inc&&!currentCall&&ringingCall===inc.id&&inc.id!==nativeAnsweredCallId){
   // الرنين قائم: تأكد كل استطلاع أن الشاشة ظاهرة فوق كل شيء
   const root=$('#incomingCallRoot');
   if(!root||!root.classList.contains('show')
@@ -6369,15 +6381,27 @@ function handleCalls(j){
   ringingCall=null;waitingCallId=null;stopRingtone();clearCallWake();
   hideIncomingOverlay();}
 }
-window.answerIncoming=async accept=>{unlockAudio();const inc=window._incoming;
- if(inc&&inc.id)markCallTiming(inc.id,accept?'answerPressedAt':'rejectPressedAt');
- if(!inc||window._answering===inc.id)return;window._answering=inc.id;
+window.answerIncoming=async(accept,callId)=>{unlockAudio();
+ const inc=window._incoming;
+ // قبول أصلي واحد يكفي: إن لم تصل المكالمة للصفحة بعد يُحفظ
+ // القرار ويُعاد false حتى يعيد أندرويد الإرسال، وعند وصول
+ // المزامنة يُطبق فوراً دون رنين أو قبول ثانٍ (v1.9.5).
+ if(callId&&(callId===nativeAnsweredCallId||callId===currentCall))
+  return true;
+ if(callId&&(!inc||inc.id!==callId)){
+  nativePendingAnswer={accept:!!accept,callId,at:Date.now()};
+  sync();return false;}
+ if(!inc)return false;
+ nativeAnsweredCallId=inc.id;
+ markCallTiming(inc.id,accept?'answerPressedAt':'rejectPressedAt');
+ if(window._answering===inc.id)return true;window._answering=inc.id;
  setTimeout(()=>{if(window._answering===inc.id)window._answering=null;},3000);
  const primed=accept?primeCallMedia(!!inc.video):null;
  hideIncomingOverlay();ringingCall=null;stopRingtone();clearCallWake();
  if(accept&&inc.group)joinGroupCall(inc.id,!!inc.video,null,primed);
  else if(accept)acceptCall(inc,primed);
- else{try{await api('callRespond',{callId:inc.id,accept:false});}catch(e){}sync();}};
+ else{try{await api('callRespond',{callId:inc.id,accept:false});}catch(e){}sync();}
+ return true;};
 window.rejectWaiting=async()=>{const inc=window._incoming;waitingCallId=null;hideIncomingOverlay();clearCallWake();
  try{await api('callRespond',{callId:inc.id,accept:false});}catch(e){}
  toast('رُفضت المكالمة الواردة');sync();};
