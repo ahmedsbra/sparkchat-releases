@@ -395,7 +395,7 @@ html[data-chat-style="birds"] #chatView .topbar .iconbtn{color:#14532d}
 </div>
 <script>
 'use strict';
-const VERSION='1.9.7', MAX_FILE=8*1024*1024;
+const VERSION='1.9.8', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -5286,14 +5286,40 @@ function preparePc(video){
  return pc;}
 function attachTrackTo(conn,track,stream){
  try{
-  const tr=(conn.getTransceivers?conn.getTransceivers():[])
-   .find(x=>x.receiver&&x.receiver.track&&
+  // v1.9.8: المسار المرتبط فعلياً بخط SDP (mid غير فارغ) أولاً؛
+  // المسارات المعدّة قبل setRemoteDescription لا ترتبط بخطوط العرض،
+  // فيُنشئ المتصفح خطوطاً جديدة recvonly ويُلصق المسار بالمعدّ
+  // اليتيم فلا يصل صوت/صورة المتلقي للمتصل أبداً.
+  const cands=(conn.getTransceivers?conn.getTransceivers():[])
+   .filter(x=>x.receiver&&x.receiver.track&&
      x.receiver.track.kind===track.kind&&!x.sender.track);
+  const tr=cands.find(x=>x.mid!==null&&x.mid!==undefined)||cands[0];
   if(tr){tr.direction='sendrecv';tr.sender.replaceTrack(track);return;}
   const sender=conn.getSenders()
    .find(x=>x.track&&x.track.kind===track.kind);
   if(sender){sender.replaceTrack(track);return;}
   conn.addTrack(track,stream);
+ }catch(e){}}
+// v1.9.8: بعد setRemoteDescription وقبل createAnswer نفرض sendrecv
+// على الخطوط المرتبطة (mid) وننقل إليها أي مسار أُلصق مبكراً بالمسار
+// المعدّ اليتيم، فيخرج الرد sendrecv حتى لو تأخر الميكروفون/الكاميرا،
+// وعند جاهزيتهما يُلصقان بـ replaceTrack فيصلان دون إعادة تفاوض.
+function ensureSendRecv(conn,video){
+ try{
+  const trs=conn.getTransceivers?conn.getTransceivers():[];
+  trs.forEach(tr=>{
+   if(tr.mid===null||tr.mid===undefined)return;
+   const kind=tr.receiver&&tr.receiver.track?tr.receiver.track.kind:'';
+   if(kind==='video'&&!video)return;
+   tr.direction='sendrecv';
+   if(!tr.sender.track){
+    const src=trs.find(x=>(x.mid===null||x.mid===undefined)&&
+      x.sender.track&&x.sender.track.kind===kind);
+    const local=(!src&&typeof localStream!=='undefined'&&localStream)
+      ?localStream.getTracks().find(t=>t.kind===kind):null;
+    const track=src?src.sender.track:local;
+    if(track){tr.sender.replaceTrack(track);
+     if(src)src.sender.replaceTrack(null);}}});
  }catch(e){}}
 function attachLocalStream(stream,video,hasAudio,hasVideo){
  const conns=[];
@@ -5301,11 +5327,8 @@ function attachLocalStream(stream,video,hasAudio,hasVideo){
  peers.forEach(peer=>conns.push(peer.pc));
  conns.forEach(conn=>{
   if(stream)stream.getTracks().forEach(t=>attachTrackTo(conn,t,stream));
-  // جهاز مفقود: المسار المعدّ مسبقاً يصير استقبالاً فقط
-  (conn.getTransceivers?conn.getTransceivers():[]).forEach(tr=>{
-   const kind=tr.receiver&&tr.receiver.track?tr.receiver.track.kind:'';
-   if(!tr.sender.track&&((kind==='audio'&&!hasAudio)||
-      (kind==='video'&&video&&!hasVideo)))tr.direction='recvonly';});
+  // جهاز مفقود/متأخر: يبقى الاتجاه sendrecv بلا مسار (v1.9.8)؛
+  // قلبُه recvonly كان يقفل الإرسال نهائياً حتى بعد جاهزية الجهاز.
  });}
 async function getMedia(video,primed){
  const r=await (primed||primeCallMedia(video));
@@ -5687,6 +5710,7 @@ async function acceptCall(call,primed){
   const mediaP=getMedia(call.video,primed);mediaP.catch(()=>{});
   setCallState('جارٍ قبول المكالمة…');
   await pc.setRemoteDescription(call.offer);
+  ensureSendRecv(pc,call.video);
   for(const c of (iceQueue[call.id]||[])){try{await pc.addIceCandidate(c);}catch(e){}}
   delete iceQueue[call.id];
   const answer0=await pc.createAnswer();await pc.setLocalDescription(answer0);
@@ -6005,6 +6029,7 @@ async function handlePeerSignal(sig){
   if(sig.type==='offer'){
    const peer=makePeer(from);
    await peer.pc.setRemoteDescription(sig.data);
+   ensureSendRecv(peer.pc,callIsVideo);
    for(const c of (peerIceQueue[from]||[])){
     try{await peer.pc.addIceCandidate(c);}catch(e){}}
    delete peerIceQueue[from];
@@ -6294,6 +6319,7 @@ function handleCalls(j){
    try{
     if(pc.signalingState!=='stable'&&callRole==='caller')return;
     await pc.setRemoteDescription(s.data);
+    ensureSendRecv(pc,callIsVideo);
     for(const c of (iceQueue[s.callId]||[])){try{await pc.addIceCandidate(c);}catch(e){}}
     delete iceQueue[s.callId];
     const ans20=await pc.createAnswer();await pc.setLocalDescription(ans20);
