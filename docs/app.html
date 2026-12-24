@@ -395,7 +395,7 @@ html[data-chat-style="birds"] #chatView .topbar .iconbtn{color:#14532d}
 </div>
 <script>
 'use strict';
-const VERSION='1.9.8', MAX_FILE=8*1024*1024;
+const VERSION='1.9.9', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -5674,6 +5674,17 @@ async function startCall(video,primed){
   setCallState(callBusyStateAr(j.busy,false));
   startRingtone('outgoing');sync();
   queueBufferedIce(currentCall);
+  // v1.9.9: إن لم يصل تأكيد رنين (ack) خلال 10 ثوانٍ تُعاد الدعوة
+  // نفسها فيعيد الخادم دفعها وإشعارها؛ دعوة ضائعة/خدمة خلفية
+  // توقفت بعد تحديث التطبيق لا تترك المكالمة صامتة 45 ثانية.
+  window._ringAcked=null;
+  const reinvite=()=>{if(!currentCall||groupCallId||callAnsweredAt||
+     window._ringAcked===currentCall)return;
+    setCallState('لم يصل تأكيد الرنين بعد — جارٍ إعادة إرسال الدعوة… تأكد أن الطرف فتح البرنامج بعد التحديث',false);
+    api('callInvite',{to:other.id,video,offer,chatId:c.id})
+     .catch(()=>{}).finally(()=>{if(currentCall&&!callAnsweredAt)
+       setTimeout(reinvite,10000);});};
+  setTimeout(reinvite,10000);
   callTimer=setTimeout(()=>{if(currentCall&&!groupCallId){endCall(true);
    toast('لا رد على المكالمة خلال 45 ثانية، سُجّلت فائتة');}},45000);
  }catch(e){pendingOutgoingTo=null;
@@ -6358,8 +6369,8 @@ function handleCalls(j){
  }
  const myRinging=(j.calls||[]).find(c=>c.id===currentCall);
  if(myRinging&&myRinging.ringingAt&&!callAnsweredAt&&!groupCallId&&
-    callRole==='caller')
-  setCallState(callRingingStateAr('caller',myRinging.busy));
+    callRole==='caller'){window._ringAcked=currentCall;
+  setCallState(callRingingStateAr('caller',myRinging.busy));}
  const incRaw=(j.incomingCalls||[])[0];
  // مكالمة واردة من نفس من نتصل به الآن: تزامن يحسمه الخادم،
  // فلا رنين ولا نافذة انتظار عندنا.
@@ -6379,7 +6390,10 @@ function handleCalls(j){
   callSm.callId===(incRaw&&incRaw.id)&&!!callSmLoad()&&
   callSmLoad().id===(incRaw&&incRaw.id);
  if(inc&&!ackedCalls.has(inc.id)){ackedCalls.add(inc.id);
-  api('callAck',{callId:inc.id}).catch(()=>{});}
+  // v1.9.9: ack فاشل يُعاد في المزامنة التالية، لا يُبتلع صامتاً
+  // فيبقى ringingAt صفراً ويظن المتصل أن الرنين لم يصل.
+  api('callAck',{callId:inc.id})
+   .catch(()=>ackedCalls.delete(inc.id));}
  if(nativePendingAnswer&&Date.now()-nativePendingAnswer.at>45000)
   nativePendingAnswer=null;
  if(inc&&nativePendingAnswer&&!currentCall&&
