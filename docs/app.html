@@ -395,7 +395,7 @@ html[data-chat-style="birds"] #chatView .topbar .iconbtn{color:#14532d}
 </div>
 <script>
 'use strict';
-const VERSION='1.9.5', MAX_FILE=8*1024*1024;
+const VERSION='1.9.6', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -607,13 +607,18 @@ function backgroundPlan(platform){
 // PERMANENT-LOGIC-END
 // RETRY-LOGIC-START
 const RETRYABLE={login:1,register:1,sync:1,searchUser:1,markRead:1,typing:1,
- version:1,fileDownload:1,callLog:1,callEnd:1,searchMessages:1,react:1,callAck:1};
+ version:1,fileDownload:1,callLog:1,callEnd:1,searchMessages:1,react:1,callAck:1,
+ callInvite:1,callRespond:1,signalSend:1};
+// v1.9.6: إجراءات المكالمة idempotent خادمياً (قبول/رفض/دعوة واحدة)
+// فتُعاد محاولتها بسرعة عند تعثر Apps Script بدل فشل القبول نهائياً.
+const CALL_RETRY_WAITS=[600,1200,2500,5000,8000];
 function isBusyError(e){
  return !!e&&(/مشغول|تعذر الاتصال بالخادم/.test(e.message||'')||e.name==='TypeError'||
   /Failed to fetch|NetworkError|Load failed/i.test(e.message||''));}
 async function withBusyRetry(action,attempt,onRetry,sleepFn){
  const sleep=sleepFn||(ms=>new Promise(r=>setTimeout(r,ms)));
- const waits=RETRYABLE[action]?[2000,4000]:[];
+ const waits=/^(call|signal)/.test(String(action||''))?CALL_RETRY_WAITS:
+  (RETRYABLE[action]?[2000,4000]:[]);
  for(let i=0;;i++){
   try{return await attempt();}
   catch(e){
@@ -2064,7 +2069,8 @@ async function apiOnce(action,data){
  // مهلة صريحة حتى لا يعلّق طلب أبداً (v1.8.4): أجزاء الرفع
  // وإنهاؤه مهلة أطول، والانقطاع بالمهلة خطأ قابل لإعادة المحاولة.
  const timeoutMs=/^(fileChunk|fileFinish|fileInit|storyUploadInit)$/
-   .test(action)?90000:(action==='matchContacts'?30000:45000);
+   .test(action)?90000:(action==='matchContacts'?30000:
+   (/^(call|signal)/.test(String(action||''))?12000:45000));
  const ctl=(typeof AbortController!=='undefined')?new AbortController():null;
  const timer=ctl?setTimeout(()=>ctl.abort(),timeoutMs):null;
  try{
@@ -2289,8 +2295,15 @@ function enterApp(){hideSplash();$('#auth').classList.add('hidden');$('#app').cl
   window.addEventListener('focus',wakeNow);
   window.addEventListener('pageshow',wakeNow);
   window.addEventListener('online',wakeNow);}}
+let lastSyncAt=0;
 async function sync(){
- if(!token||syncing)return; syncing=true;
+ if(!token||syncing)return;
+ // v1.9.6: أثناء الرنين/المكالمة المزامنة الثقيلة (تحميل قاعدة Drive)
+ // تخنق قفل إشارات القبول؛ الإشارات تصل بالاستطلاع الخفيف/Firebase،
+ // فتُباعد المزامنة الكاملة إلى 20 ثانية حتى تنتهي المكالمة.
+ if((currentCall||ringingCall||pendingOutgoingTo)&&
+    Date.now()-lastSyncAt<20000)return;
+ lastSyncAt=Date.now();syncing=true;
  try{const j=await api('sync',{sinceSignal,sinceMsg:lastSyncMsg,
    avatarVers:avatarVersOf(state)});const prev=state;
   state=mergeSyncState(prev,j,avatarCache);me=state.me;
@@ -5606,9 +5619,9 @@ async function glareAccept(j,other,myVideo,mediaP){
   try{await pc.addIceCandidate(c);}catch(e){}}
  delete iceQueue[j.callId];
  const answer0=await pc.createAnswer();await pc.setLocalDescription(answer0);
- const answer=await localDescWithIce(pc,answer0,3000);
+ const answer=await localDescWithIce(pc,answer0,1200);
  lastLocalAnswer=answer;
- await api('callRespond',{callId:j.callId,accept:true,answer});
+ await respondCallWithRetry(j.callId,true,answer);
  queueBufferedIce(currentCall);
  clearTimeout(callTimer);beginMediaLink();sync();
 }
@@ -5630,9 +5643,10 @@ async function startCall(video,primed){
  try{preparePc(video);
   const mediaP=getMedia(video,primed);mediaP.catch(()=>{});
   setCallState('جارٍ الاتصال…');
-  await awaitMediaBrief(mediaP);
+  await Promise.race([mediaP.catch(()=>{}),
+   new Promise(r=>setTimeout(r,1500))]);
   const offer0=await pc.createOffer();await pc.setLocalDescription(offer0);
-  const offer=await localDescWithIce(pc,offer0,3000);
+  const offer=await localDescWithIce(pc,offer0,1500);
   const inviteSentAt=Date.now();
   const j=await api('callInvite',{to:other.id,video,offer,chatId:c.id});
   if(j.callId){markCallTiming(j.callId,'callPressedAt');
@@ -5653,6 +5667,18 @@ async function startCall(video,primed){
 }
 $('#voiceCallBtn').onclick=()=>{unlockAudio();const primed=primeCallMedia(false);startCall(false,primed);};
 $('#videoCallBtn').onclick=()=>{unlockAudio();const primed=primeCallMedia(true);startCall(true,primed);};
+// v1.9.6: إرسال قرار القبول/الرفض بإعادة محاولة حتى تأكيد الخادم
+// (idempotent)، بمهلات قصيرة، ما دامت المكالمة نفسها قائمة.
+async function respondCallWithRetry(callId,accept,answer){
+ let lastErr=null;
+ for(let i=0;i<8;i++){
+  try{return await apiOnce('callRespond',
+   {callId,accept:!!accept,answer:answer||undefined});}
+  catch(e){lastErr=e;
+   if(!isBusyError(e)&&!/مشغول|تعذر/.test(e.message||''))throw e;
+   await new Promise(r=>setTimeout(r,
+    CALL_RETRY_WAITS[Math.min(i,CALL_RETRY_WAITS.length-1)]));}}
+ throw lastErr||new Error('تعذر قبول المكالمة');}
 async function acceptCall(call,primed){
  if(currentCall===call.id&&callSm.state!=='ringing')return; // قبول واحد
  if(callSm.state==='idle')callSmEv({type:'invite',inc:call});
@@ -5663,20 +5689,28 @@ async function acceptCall(call,primed){
  currentCallPeerId=call.from?call.from.id:null;
  callRole='callee';
  try{preparePc(call.video);
+  // v1.9.6: القبول لا ينتظر الميكروفون ولا تجميع ICE الكامل؛
+  // المسارات المعدّة sendrecv والوسائط تُلصق عند جاهزيتها، والرد
+  // يخرج فوراً بمهلة ICE قصيرة فلا تأخر شديد ولا «تعذر قبول».
   const mediaP=getMedia(call.video,primed);mediaP.catch(()=>{});
   setCallState('جارٍ الربط…');
-  await awaitMediaBrief(mediaP);
   await pc.setRemoteDescription(call.offer);
   for(const c of (iceQueue[call.id]||[])){try{await pc.addIceCandidate(c);}catch(e){}}
   delete iceQueue[call.id];
   const answer0=await pc.createAnswer();await pc.setLocalDescription(answer0);
-  const answer=await localDescWithIce(pc,answer0,3000);
+  const answer=await localDescWithIce(pc,answer0,1200);
   lastLocalAnswer=answer;
-  await api('callRespond',{callId:call.id,accept:true,answer});
+  await respondCallWithRetry(call.id,true,answer);
   queueBufferedIce(currentCall);flushAllIce();resendLocalIce();
   beginMediaLink();
- }catch(e){toast('تعذر قبول المكالمة، أعد المحاولة بعد لحظات');
-  api('callRespond',{callId:call.id,accept:false}).catch(()=>{});cleanupCall();}
+ }catch(e){
+  // لا رفض تلقائي أبداً عند تعثر القبول: يبقى القبول قائماً ويُعاد
+  // إرساله حتى يؤكد الخادم، فلا تتحول نية القبول إلى رفض.
+  toast('تعثر قبول المكالمة، جارٍ إعادة المحاولة تلقائياً…');
+  if(lastLocalAnswer)respondCallWithRetry(call.id,true,lastLocalAnswer)
+   .then(()=>{queueBufferedIce(currentCall);flushAllIce();
+    resendLocalIce();beginMediaLink();}).catch(()=>{});
+  else cleanupCall();}
 }
 // قائمة إنهاء محفوظة: إن أُغلقت الصفحة أو تعثرت الشبكة بعد ضغط
 // الإنهاء، تُعاد المحاولة حتى يؤكد الخادم، فتنتهي عند الطرف الآخر
@@ -6400,10 +6434,10 @@ window.answerIncoming=async(accept,callId)=>{unlockAudio();
  hideIncomingOverlay();ringingCall=null;stopRingtone();clearCallWake();
  if(accept&&inc.group)joinGroupCall(inc.id,!!inc.video,null,primed);
  else if(accept)acceptCall(inc,primed);
- else{try{await api('callRespond',{callId:inc.id,accept:false});}catch(e){}sync();}
+ else{try{await respondCallWithRetry(inc.id,false);}catch(e){}sync();}
  return true;};
 window.rejectWaiting=async()=>{const inc=window._incoming;waitingCallId=null;hideIncomingOverlay();clearCallWake();
- try{await api('callRespond',{callId:inc.id,accept:false});}catch(e){}
+ try{await respondCallWithRetry(inc.id,false);}catch(e){}
  toast('رُفضت المكالمة الواردة');sync();};
 window.endCurrentAndAnswer=async()=>{unlockAudio();const inc=window._incoming;
  const primed=primeCallMedia(!!inc.video);
