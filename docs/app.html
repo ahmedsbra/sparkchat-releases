@@ -395,7 +395,7 @@ html[data-chat-style="birds"] #chatView .topbar .iconbtn{color:#14532d}
 </div>
 <script>
 'use strict';
-const VERSION='1.9.1', MAX_FILE=8*1024*1024;
+const VERSION='1.9.2', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -4811,8 +4811,9 @@ function enforceMicChoice(){
  const b=$('#muteBtn');if(b)b.textContent=st.icon;
  return st;}
 const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},
- {urls:'stun:stun1.l.google.com:19302'}],
- iceCandidatePoolSize:4,bundlePolicy:'max-bundle',
+ {urls:'stun:stun1.l.google.com:19302'},
+ {urls:'stun:stun2.l.google.com:19302'}],
+ iceCandidatePoolSize:8,bundlePolicy:'max-bundle',
  rtcpMuxPolicy:'require'};
 // TURN (v1.9.1): خوادم ICE من الخادم بعد المصادقة؛ بلا تهيئة TURN
 // يبقى STUN فقط ولا ادعاء بربط شبكات جوال مقيدة بدونه.
@@ -4919,7 +4920,12 @@ function newPc(){pc=new RTCPeerConnection(ICE);
    checkRemoteAudio();}
   else if(pc.connectionState==='failed'){
    checkRemoteAudio();
-   setCallState('تعذر إتمام الاتصال — قد تكون الشبكة مقيدة (لا خادم TURN). جرّب شبكة أخرى.',false);}};
+   // v1.9.2: محاولة إعادة ICE واحدة إن توفر TURN (مسار relay)،
+   // وإلا رسالة صادقة بأن الشبكة مقيدة بلا TURN مهيأ.
+   if(turnEnabled&&!pc.__iceRestarted&&pc.restartIce){
+    pc.__iceRestarted=true;try{pc.restartIce();}catch(e){}
+    setCallState('جارٍ إعادة الربط عبر خادم الترحيل…',false);}
+   else setCallState('تعذر إتمام الاتصال — قد تكون الشبكة مقيدة (لا خادم TURN). جرّب شبكة أخرى.',false);}};
  pc.oniceconnectionstatechange=()=>{
   if(currentCall&&callTimings[currentCall])
    callTimings[currentCall].ice.states.push(
