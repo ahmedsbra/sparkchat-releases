@@ -395,7 +395,7 @@ html[data-chat-style="birds"] #chatView .topbar .iconbtn{color:#14532d}
 </div>
 <script>
 'use strict';
-const VERSION='1.9.6', MAX_FILE=8*1024*1024;
+const VERSION='1.9.7', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -1417,6 +1417,16 @@ function callEndRetryDelayMs(attempt){
  return waits[Math.min(Math.max(attempt||0,0),waits.length-1)];}
 function remoteCallEndedDecision(status){
  return status==='ended'||status==='rejected'?'end':'keep';}
+// اتجاه المكالمة صريح (v1.9.7): «يرن عند الطرف الآخر» للصادرة فقط؛
+// الواردة قبل القبول شاشة قبول/رفض فقط بلا كاميرا/مايك، وبعد ضغط
+// القبول «جارٍ قبول/ربط» لا نص صادر أبداً مهما تأخر تأكيد الخادم.
+function callRingingStateAr(role,busy){
+ if(role==='caller')return callBusyStateAr(busy,true);
+ if(role==='callee')return 'جارٍ قبول المكالمة…';
+ return 'مكالمة واردة…';}
+function incomingPreAcceptPlan(accepted){
+ return {showOverlay:!accepted,showCallUi:!!accepted,
+  startMedia:!!accepted,buttons:accepted?[]:['accept','reject']};}
 // ربط الوسائط بعد القبول (v1.8.6): القبول وحده ليس اتصالاً.
 // «متصل» والعداد فقط بعد ثبوت مسار وارد فعلاً (اتصال ICE/DTLS قائم
 // ومسار صوت/فيديو وارد حي أو صوت يتدفق)، وقبلها «جارٍ الربط»
@@ -5581,49 +5591,30 @@ async function awaitMediaBrief(mediaP){
  if(!mediaP)return;
  try{await Promise.race([mediaP,
   new Promise(r=>setTimeout(r,4000))]);}catch(e){}}
-async function glareAccept(j,other,myVideo,mediaP){
- // اتصل الطرفان في اللحظة نفسها: المكالمة الأسبق (من الطرف الآخر)
- // تبقى، ونحن نقبلها فوراً بدل رنين ثانٍ عند كلٍّ منا.
- const decision=glareVideoDecision(j.video,myVideo);
- currentCall=j.callId;currentCallPeerId=other.id;callIsVideo=decision.video;
- callSm.callId=j.callId;callSm.peerId=other.id;callSm.state='connecting';callSmSave();
- showCall(other.name,decision.video,other);
- setCallState('جارٍ الاتصال…');
- toast(GLARE_MSG_AR);
- const keepStream=localStream;
+async function presentGlareIncoming(j,other,mediaP){
+ // اتصل الطرفان في اللحظة نفسها والمكالمة الواردة أسبق: لا قبول
+ // تلقائي أبداً (v1.9.7). تُوقف وسائط محاولة الاتصال الصادرة
+ // فوراً وتظهر شاشة واردة صريحة بقبول/رفض فقط، والكاميرا/المايك
+ // لا يعملان إلا بعد ضغط القبول نفسه.
+ const inc={id:j.callId,from:other,video:!!j.video,offer:j.offer||null};
+ stopRingtone();pendingOutgoingTo=null;currentCall=null;
+ callRole=null;callAnsweredAt=0;
  if(pc){try{pc.close();}catch(e){}pc=null;}
- preparePc(decision.video);
- if(decision.needCamera){
-  if(keepStream)keepStream.getTracks().forEach(t=>t.stop());
-  localStream=null;
-  getMedia(decision.video,primeCallMedia(decision.video)).catch(()=>{});
- }else if(keepStream){
-  localStream=keepStream;
-  if(decision.dropCamera)
-   localStream.getVideoTracks().forEach(t=>{t.stop();localStream.removeTrack(t);});
-  attachLocalStream(localStream,decision.video,
-   localStream.getAudioTracks().length>0,
-   localStream.getVideoTracks().length>0);
-  $('#localVideo').srcObject=localStream;
-  $('#localVideo').style.display=decision.video?'block':'none';
- }else if(mediaP){
-  // الوسائط تُجهَّز بالتوازي وتُلصق عند جاهزيتها
-  mediaP.then(()=>attachLocalStream(localStream,decision.video,
-   !!(localStream&&localStream.getAudioTracks().length),
-   !!(localStream&&localStream.getVideoTracks().length))).catch(()=>{});
- }
- callRole='callee';
- await awaitMediaBrief(mediaP);
- await pc.setRemoteDescription(j.offer);
- for(const c of (iceQueue[j.callId]||[])){
-  try{await pc.addIceCandidate(c);}catch(e){}}
- delete iceQueue[j.callId];
- const answer0=await pc.createAnswer();await pc.setLocalDescription(answer0);
- const answer=await localDescWithIce(pc,answer0,1200);
- lastLocalAnswer=answer;
- await respondCallWithRetry(j.callId,true,answer);
- queueBufferedIce(currentCall);
- clearTimeout(callTimer);beginMediaLink();sync();
+ if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}
+ if(mediaP)mediaP.then(r=>{if(r&&r.stream)
+  r.stream.getTracks().forEach(t=>t.stop());}).catch(()=>{});
+ $('#localVideo').srcObject=null;$('#localVideo').style.display='none';
+ $('#callUi').classList.add('hidden');
+ callSmEv({type:'end',callId:j.callId});
+ // end tombstones the id in the machine; a fresh invite for the same
+ // live incoming call must still ring, so clear that tombstone.
+ callSm.endedIds=callSm.endedIds.filter(id=>id!==j.callId);
+ callSmEv({type:'invite',inc});
+ ringingCall=j.callId;window._incoming=inc;
+ toast('مكالمة واردة من '+other.name+' — اقبل أو ارفض');
+ startRingtone('incoming');
+ try{if(navigator.vibrate)navigator.vibrate([250,120,250]);}catch(e){}
+ showIncomingOverlay(inc,false);sync();
 }
 async function startCall(video,primed){
  const c=state.chats.find(x=>x.id===activeChat);
@@ -5654,7 +5645,7 @@ async function startCall(video,primed){
    markCallTiming(j.callId,'inviteResponseAt',
     j.timing?{server:j.timing}:null);}
   pendingOutgoingTo=null;
-  if(j.glare){await glareAccept(j,other,video,mediaP);return;}
+  if(j.glare){await presentGlareIncoming(j,other,mediaP);return;}
   currentCall=j.callId;callSmEv({type:'bind',callId:j.callId});
   replayPendingCallSignals(currentCall);
   setCallState(callBusyStateAr(j.busy,false));
@@ -5684,16 +5675,17 @@ async function acceptCall(call,primed){
  if(callSm.state==='idle')callSmEv({type:'invite',inc:call});
  const acc=callSmEv({type:'accept',callId:call.id});
  if(!acc.ok)return;
- showCall(call.from.name,call.video,call.from);currentCall=call.id;
+ callRole='callee';currentCall=call.id;
+ showCall(call.from.name,call.video,call.from);
+ setCallState(callRingingStateAr('callee',false));
  replayPendingCallSignals(currentCall);
  currentCallPeerId=call.from?call.from.id:null;
- callRole='callee';
  try{preparePc(call.video);
   // v1.9.6: القبول لا ينتظر الميكروفون ولا تجميع ICE الكامل؛
   // المسارات المعدّة sendrecv والوسائط تُلصق عند جاهزيتها، والرد
   // يخرج فوراً بمهلة ICE قصيرة فلا تأخر شديد ولا «تعذر قبول».
   const mediaP=getMedia(call.video,primed);mediaP.catch(()=>{});
-  setCallState('جارٍ الربط…');
+  setCallState('جارٍ قبول المكالمة…');
   await pc.setRemoteDescription(call.offer);
   for(const c of (iceQueue[call.id]||[])){try{await pc.addIceCandidate(c);}catch(e){}}
   delete iceQueue[call.id];
@@ -6147,6 +6139,16 @@ function ringtoneIsPlaying(){
  return ringAudibleNow();}
 function showIncomingOverlay(inc,waiting){
  if(inc&&inc.id)markCallTiming(inc.id,'ringingStartedAt');
+ if(!waiting){
+  // قبل القبول: شاشة واردة فقط. أي واجهة مكالمة جارية متبقية
+  // تُخفى وأي كاميرا/مايك يعملان يُوقفان فوراً (v1.9.7).
+  const plan=incomingPreAcceptPlan(false);
+  if(plan.showOverlay&&!plan.showCallUi)
+   $('#callUi').classList.add('hidden');
+  if(!plan.startMedia&&localStream){
+   localStream.getTracks().forEach(t=>t.stop());localStream=null;
+   $('#localVideo').srcObject=null;
+   $('#localVideo').style.display='none';}}
  const root=$('#incomingCallRoot');if(!root||!inc)return;
  incOverlayCallId=inc.id;window._incoming=inc;
  const name=inc.from?inc.from.name:'متصل';
@@ -6168,8 +6170,8 @@ function showIncomingOverlay(inc,waiting){
      <button style="width:100%;max-width:340px" onclick="mergeWaiting()">➕ ضمّه إلى المكالمة الحالية</button>
      <button class="ghost" style="width:100%;max-width:340px" onclick="endCurrentAndAnswer()">إنهاء الحالية والرد عليه</button>
      <button class="danger" style="width:100%;max-width:340px" onclick="rejectWaiting()">رفض الواردة</button></div>`
-  :`<div class="incBtns"><button onclick="answerIncoming(true)">✅ قبول</button>
-     <button class="danger" onclick="answerIncoming(false)">رفض</button></div>`;
+  :`<div class="incBtns"><button onclick="answerIncoming(true)">✅ قبول المكالمة</button>
+     <button class="danger" onclick="answerIncoming(false)">رفض المكالمة</button></div>`;
  root.innerHTML=`<div class="incBox"><div class="callRing">${avatar}</div>
   <button id="ringSoundBtn" style="display:none;width:100%;max-width:340px;margin:10px auto" onclick="ringSoundTap()">🔊 تشغيل صوت الرنين</button>
   <h3>${esc(name)}</h3><p class="muted">${kind}</p>${parts}${btns}</div>`;
@@ -6263,30 +6265,9 @@ function handleCalls(j){
   signalChain=signalChain.then(()=>processCallSignal(s)).catch(()=>{});});
  async function processCallSignal(s){
   if(s.type==='glare'&&s.callId===currentCall){
-   // الطرف الآخر اتصل بنا في اللحظة نفسها: الخادم حسم مكالمتنا
-   // الأسبق، وهو يقبلها الآن فلا رنين مزدوج. إن كان عميله قديماً
-   // ولم يقبل خلال ثوانٍ، نقبل نحن عرضه حتى يتصل الطرفان.
-   toast(GLARE_MSG_AR);stopRingtone();
-   const glareOffer=s.data&&s.data.offer,glareCallId=s.callId;
-   clearTimeout(glareFallbackTimer);
-   glareFallbackTimer=setTimeout(async()=>{
-    if(currentCall!==glareCallId||callAnsweredAt||groupCallId||!glareOffer)return;
-    try{
-     const keepStream=localStream;
-     if(pc){try{pc.close();}catch(e){}pc=null;}
-     newPc();
-     if(keepStream)keepStream.getTracks().forEach(t=>pc.addTrack(t,keepStream));
-     await pc.setRemoteDescription(glareOffer);
-     for(const c of (iceQueue[glareCallId]||[])){
-      try{await pc.addIceCandidate(c);}catch(e){}}
-     delete iceQueue[glareCallId];
-     const ans0=await pc.createAnswer();await pc.setLocalDescription(ans0);
-     const ans=await localDescWithIce(pc,ans0,3000);
-     lastLocalAnswer=ans;callRole='callee';
-     await api('signalSend',{callId:glareCallId,type:'answer',data:ans});
-     clearTimeout(callTimer);beginMediaLink();
-    }catch(e){}},3500);
-   return;}
+   // مكالمتنا الصادرة هي الأسبق والطرف الآخر سيقبلها أو يرفضها
+   // من شاشته الواردة؛ لا قبول تلقائي نيابة عنه أبداً (v1.9.7).
+   toast(GLARE_MSG_AR);return;}
   if(s.type==='merged'&&s.data&&s.data.roomId){
    // ضُممت إلى مكالمة جماعية: انضم للغرفة بنفس الميكروفون/الكاميرا
    const keepStream=localStream;
@@ -6350,8 +6331,9 @@ function handleCalls(j){
   if(room&&room.status==='ended'){toast('انتهت المكالمة الجماعية');cleanupCall();sync();}
  }
  const myRinging=(j.calls||[]).find(c=>c.id===currentCall);
- if(myRinging&&myRinging.ringingAt&&!callAnsweredAt&&!groupCallId)
-  setCallState(callBusyStateAr(myRinging.busy,true));
+ if(myRinging&&myRinging.ringingAt&&!callAnsweredAt&&!groupCallId&&
+    callRole==='caller')
+  setCallState(callRingingStateAr('caller',myRinging.busy));
  const incRaw=(j.incomingCalls||[])[0];
  // مكالمة واردة من نفس من نتصل به الآن: تزامن يحسمه الخادم،
  // فلا رنين ولا نافذة انتظار عندنا.
