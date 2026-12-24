@@ -395,7 +395,7 @@ html[data-chat-style="birds"] #chatView .topbar .iconbtn{color:#14532d}
 </div>
 <script>
 'use strict';
-const VERSION='1.9.9', MAX_FILE=8*1024*1024;
+const VERSION='1.9.10', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -1460,6 +1460,43 @@ function candidateTypeOf(cand){
  const s=typeof cand==='string'?cand:String((cand&&cand.candidate)||'');
  const m=s.match(/ typ (host|srflx|prflx|relay)\b/);
  return m?m[1]:'';}
+// v1.9.10: مطابقة ufrag. مرشح من جيل ICE سابق (بعد restart عند
+// الطرف الآخر دون عرض جديد) يحمل usernameFragment مختلفاً عن
+// الوصف البعيد الحالي، وإضافته تفشل أو تلوّث قائمة الانتظار.
+// يُصفّى قبل addIceCandidate؛ المجهول ufrag يمر كما كان.
+function sdpUfrag(desc){
+ const sdp=typeof desc==='string'?desc:String((desc&&desc.sdp)||'');
+ const m=sdp.match(/a=ice-ufrag:(\S+)/);return m?m[1]:'';}
+function candidateUfrag(cand){
+ if(!cand)return '';
+ if(typeof cand==='object'&&cand.usernameFragment)
+  return String(cand.usernameFragment);
+ const s=typeof cand==='string'?cand:String(cand.candidate||'');
+ const m=s.match(/\bufrag\s+(\S+)/);return m?m[1]:'';}
+function iceCandidateMatchesRemote(cand,remoteDesc){
+ const cu=candidateUfrag(cand),ru=sdpUfrag(remoteDesc);
+ if(!cu||!ru)return true;
+ return cu===ru;}
+function sdpCandidateTypes(desc){
+ const sdp=typeof desc==='string'?desc:String((desc&&desc.sdp)||'');
+ const types={};
+ (sdp.match(/ typ (host|srflx|prflx|relay)\b/g)||[]).forEach(x=>{
+  const t=x.trim().split(/\s+/)[1];types[t]=(types[t]||0)+1;});
+ return types;}
+function hasPublicCandidate(types){
+ types=types||{};return !!(types.srflx||types.relay);}
+// العرض/الجواب لا يخرج host فقط ما دام التجميع جارياً: ننتظر
+// srflx/relay أو اكتمال التجميع أو المهلة القصوى، أيها أول.
+function iceDescReady(o){
+ o=o||{};
+ if(o.gatheringState==='complete')return true;
+ if(hasPublicCandidate(o.types)&&(o.publicAgeMs||0)>=300)return true;
+ return (o.elapsedMs||0)>=(o.timeoutMs||4000);}
+// إعادة الربط بيد واحدة: المتصل وحده يعيد العرض (reoffer مع
+// iceRestart)، والمتلقي يطلب فقط (linkRetry) ولا restartIce
+// منفرداً ولا إعادة جواب قديم بجيل ufrag منتهٍ.
+function linkRetryPlan(role){
+ return role==='caller'?'reoffer':'linkRetry';}
 function selectedCandidateType(stats){
  // نوع المرشح المحلي المختار فعلياً من candidate-pair المحدد/الناجح
  let pair=null;const byId={};
@@ -4842,12 +4879,25 @@ const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},
  rtcpMuxPolicy:'require'};
 // TURN (v1.9.1): خوادم ICE من الخادم بعد المصادقة؛ بلا تهيئة TURN
 // يبقى STUN فقط ولا ادعاء بربط شبكات جوال مقيدة بدونه.
-let turnEnabled=false;
-async function loadTurnConfig(){
- try{const j=await apiOnce('turnConfig');
-  if(j&&Array.isArray(j.iceServers)&&j.iceServers.length){
-   ICE.iceServers=j.iceServers;turnEnabled=!!j.turn;}}
- catch(e){}}
+let turnEnabled=false,turnConfigPromise=null,turnConfigLoaded=false;
+function loadTurnConfig(){
+ if(turnConfigPromise)return turnConfigPromise;
+ turnConfigPromise=(async()=>{
+  try{const j=await apiOnce('turnConfig');
+   if(j&&Array.isArray(j.iceServers)&&j.iceServers.length){
+    ICE.iceServers=j.iceServers;turnEnabled=!!j.turn;}
+   turnConfigLoaded=true;}
+  catch(e){turnConfigPromise=null;}
+  return turnEnabled;})();
+ return turnConfigPromise;}
+// v1.9.10: turnConfig قبل إنشاء PeerConnection حتماً؛ اتصال يُبنى
+// قبل وصول إعداد TURN يبقى STUN فقط بلا مرشحات relay مهما وصل
+// الإعداد بعده، فتفشل شبكة CGNAT رغم تهيئة TURN على الخادم.
+async function ensureTurnConfig(timeoutMs){
+ if(turnConfigLoaded)return turnEnabled;
+ try{await Promise.race([loadTurnConfig(),
+  new Promise(r=>setTimeout(r,timeoutMs||4000))]);}catch(e){}
+ return turnEnabled;}
 // تقرير توقيت لكل callId بلا محتوى، محفوظ محلياً لآخر 20 مكالمة
 const callTimings={};
 function markCallTiming(callId,event,extra){
@@ -4912,29 +4962,45 @@ function sendIceBatch(callId,items,attempt){
    [1000,2000,4000,8000,12000][attempt]);});}
 function resendLocalIce(){
  if(!pc||!currentCall||!pc.__localCandidates)return;
- const items=pc.__localCandidates.map(c=>({type:'ice',data:c}));
+ // مرشحات جيل ufrag سابق لا تُعاد بعد restart (v1.9.10)
+ const items=pc.__localCandidates
+  .filter(c=>iceCandidateMatchesRemote(c,pc.localDescription))
+  .map(c=>({type:'ice',data:c}));
  if(items.length)sendIceBatch(currentCall,items,0);}
+// إضافة مرشح بعيد مع تصفية ufrag غير المطابق للوصف البعيد الحالي
+async function addRemoteIce(conn,cand){
+ if(!conn||!cand||!conn.remoteDescription)return false;
+ if(!iceCandidateMatchesRemote(cand,conn.remoteDescription))
+  return false;
+ try{await conn.addIceCandidate(cand);return true;}
+ catch(e){return false;}}
+async function flushQueuedIce(conn,callId){
+ const queued=iceQueue[callId]||[];delete iceQueue[callId];
+ for(const c of queued)await addRemoteIce(conn,c);}
 // v1.9.4: انتظار تجميع ICE قبل إرسال العرض/الرد فيحمل SDP نفسه
 // المرشحات (host/srflx/relay) ولا يعتمد الربط على إشارات trickle
 // وحدها عبر خادم بطيء. مهلة قصيرة فلا يتأخر الرنين، وخروج مبكر
 // بعد مرشح srflx/relay بمهلة سماح صغيرة لبقية المرشحات.
 function waitIceGathering(conn,timeoutMs){
  return new Promise(resolve=>{
-  if(!conn||conn.iceGatheringState==='complete')return resolve();
-  let done=false;
+  if(!conn)return resolve();
+  const timeout=timeoutMs||4000,started=Date.now();
+  let done=false,publicSince=0;
   const finish=()=>{if(done)return;done=true;
-   clearTimeout(timer);clearTimeout(grace);
+   clearInterval(poll);
    try{conn.removeEventListener('icegatheringstatechange',onState);}catch(e){}
    resolve();};
-  const onState=()=>{if(conn.iceGatheringState==='complete')finish();};
-  const timer=setTimeout(finish,timeoutMs||3000);
-  let grace=null;
-  const poll=setInterval(()=>{
-   if(done){clearInterval(poll);return;}
-   const t=conn.__candTypes||{};
-   if((t.srflx||t.relay)&&!grace)grace=setTimeout(finish,500);
-  },150);
+  const check=()=>{
+   const types=sdpCandidateTypes(conn.localDescription);
+   // أنواع SDP الحالي وحده: عدّادات جيل سابق لا تخدع الانتظار
+   if(hasPublicCandidate(types)&&!publicSince)publicSince=Date.now();
+   if(iceDescReady({gatheringState:conn.iceGatheringState,types,
+     publicAgeMs:publicSince?Date.now()-publicSince:0,
+     elapsedMs:Date.now()-started,timeoutMs:timeout}))finish();};
+  const onState=()=>check();
+  const poll=setInterval(check,100);
   try{conn.addEventListener('icegatheringstatechange',onState);}catch(e){}
+  check();
  });}
 async function localDescWithIce(conn,desc,timeoutMs){
  await waitIceGathering(conn,timeoutMs);
@@ -4968,7 +5034,10 @@ function newPc(){pc=new RTCPeerConnection(ICE);
    const ct=candidateTypeOf(e.candidate);
    if(ct)pc.__candTypes[ct]=(pc.__candTypes[ct]||0)+1;}catch(err){}
   noteIceCandidate(currentCall,e.candidate);
-  if(currentCall)queueIce(currentCall,null,e.candidate);
+  // أثناء تجميع reoffer تُحجز مرشحات الجيل الجديد حتى يخرج
+  // العرض نفسه، فلا تصل الطرف قبل ufrag الجديد فتُصفّى عنده
+  if(pc.__holdIce)localIceBuffer.push(e.candidate);
+  else if(currentCall)queueIce(currentCall,null,e.candidate);
   else localIceBuffer.push(e.candidate);};
  pc.onnegotiationneeded=()=>{
   // مسار أُضيف بعد العرض/الجواب (وسائط تأخرت): إعادة تفاوض تلقائية
@@ -4990,10 +5059,7 @@ function newPc(){pc=new RTCPeerConnection(ICE);
    checkRemoteAudio();
    // v1.9.2: محاولة إعادة ICE واحدة إن توفر TURN (مسار relay)،
    // وإلا رسالة صادقة بأن الشبكة مقيدة بلا TURN مهيأ.
-   if(turnEnabled&&!pc.__iceRestarted&&pc.restartIce){
-    pc.__iceRestarted=true;try{pc.restartIce();}catch(e){}
-    setCallState('جارٍ إعادة الربط عبر خادم الترحيل…',false);}
-   else setCallState('تعذر إتمام الاتصال — قد تكون الشبكة مقيدة (لا خادم TURN). جرّب شبكة أخرى.',false);}};
+   handleIceFailed();}};
  pc.oniceconnectionstatechange=()=>{
   if(currentCall&&callTimings[currentCall])
    callTimings[currentCall].ice.states.push(
@@ -5002,11 +5068,26 @@ function newPc(){pc=new RTCPeerConnection(ICE);
      pc.iceConnectionState==='completed'){
    markCallTiming(currentCall,'iceConnectedAt');
    noteSelectedCandidate(currentCall);}
+  if(pc.iceConnectionState==='failed')handleIceFailed();
   if(pc.iceConnectionState==='disconnected'){
    if(!remoteDisconnectedSince)remoteDisconnectedSince=Date.now();}
   else if(['connected','completed'].includes(pc.iceConnectionState)){
    remoteDisconnectedSince=0;maybeConfirmMediaLink();}};
  return pc;}
+// v1.9.10: فشل ICE لا يعالج بـ restartIce منفرداً عند المتلقي؛
+// restart بلا عرض جديد يولّد ufrag لا يعرفه الطرف الآخر فتُرفض
+// مرشحاته وينقطع الربط تماماً. المتصل وحده reoffer، والمتلقي
+// linkRetry يطلب إعادة العرض من المتصل.
+let iceFailHandledAt=0;
+function handleIceFailed(){
+ if(!currentCall||callAnsweredAt||groupCallId)return;
+ if(Date.now()-iceFailHandledAt<8000)return;
+ iceFailHandledAt=Date.now();
+ if(!linkStartedAt)beginMediaLink();
+ setCallState(turnEnabled
+  ?'جارٍ إعادة الربط عبر خادم الترحيل…'
+  :'جارٍ إعادة الربط…',false);
+ retryMediaLink(true);} 
 // MEDIA-LOGIC-START
 function detectPlatform(ua,touchPoints){
  ua=String(ua||'');
@@ -5545,27 +5626,27 @@ function maybeConfirmMediaLink(){
  startCallElapsed();return true;}
 async function retryMediaLink(force){
  if(!currentCall||!pc||callAnsweredAt)return;
+ if(pc.__retrying)return;pc.__retrying=true;
  linkAttempts++;
  setCallState('جارٍ الربط… إعادة محاولة ('+linkAttempts+')');
  try{
-  if(callRole==='caller'){
-   if(pc.restartIce)try{pc.restartIce();}catch(e){}
+  if(linkRetryPlan(callRole)==='reoffer'){
+   pc.__holdIce=true;pc.__candTypes={};
    const offer0=await pc.createOffer({iceRestart:true});
    await pc.setLocalDescription(offer0);
-   const offer=await localDescWithIce(pc,offer0,3000);
+   const offer=await localDescWithIce(pc,offer0,4000);
    await api('signalSend',{callId:currentCall,type:'reoffer',data:offer});
+   pc.__holdIce=false;
+   queueBufferedIce(currentCall);
    resendLocalIce();
   }else{
-   // المتلقي يطلب إعادة التفاوض من المتصل ويعيد إرسال جوابه،
-   // فتصل الإشارات حتى لو ضاع الجواب أو العرض الأول في الطريق
-   if(lastLocalAnswer)
-    await api('signalSend',{callId:currentCall,type:'reanswer',
-     data:lastLocalAnswer}).catch(()=>{});
+   // المتلقي: linkRetry فقط، لا restart منفرد ولا جواب قديم
    await api('signalSend',{callId:currentCall,type:'linkRetry',data:null});
    resendLocalIce();
   }
   flushAllIce();
- }catch(e){}}
+ }catch(e){if(pc)pc.__holdIce=false;}
+ finally{if(pc)pc.__retrying=false;}}
 window.reconnectCall=async()=>{
  if(!currentCall)return;
  linkFailed=false;linkStartedAt=Date.now();linkAttempts=0;
@@ -5654,13 +5735,13 @@ async function startCall(video,primed){
  pendingOutgoingTo=other.id;currentCallPeerId=other.id;
  showCall(other.name,video,other);
  callRole='caller';
- try{preparePc(video);
+ try{await ensureTurnConfig(4000);preparePc(video);
   const mediaP=getMedia(video,primed);mediaP.catch(()=>{});
   setCallState('جارٍ الاتصال…');
   await Promise.race([mediaP.catch(()=>{}),
    new Promise(r=>setTimeout(r,1500))]);
   const offer0=await pc.createOffer();await pc.setLocalDescription(offer0);
-  const offer=await localDescWithIce(pc,offer0,1500);
+  const offer=await localDescWithIce(pc,offer0,4000);
   const inviteSentAt=Date.now();
   const j=await api('callInvite',{to:other.id,video,offer,chatId:c.id});
   if(j.callId){markCallTiming(j.callId,'callPressedAt');
@@ -5714,7 +5795,7 @@ async function acceptCall(call,primed){
  setCallState(callRingingStateAr('callee',false));
  replayPendingCallSignals(currentCall);
  currentCallPeerId=call.from?call.from.id:null;
- try{preparePc(call.video);
+ try{await ensureTurnConfig(4000);preparePc(call.video);
   // v1.9.6: القبول لا ينتظر الميكروفون ولا تجميع ICE الكامل؛
   // المسارات المعدّة sendrecv والوسائط تُلصق عند جاهزيتها، والرد
   // يخرج فوراً بمهلة ICE قصيرة فلا تأخر شديد ولا «تعذر قبول».
@@ -5722,10 +5803,9 @@ async function acceptCall(call,primed){
   setCallState('جارٍ قبول المكالمة…');
   await pc.setRemoteDescription(call.offer);
   ensureSendRecv(pc,call.video);
-  for(const c of (iceQueue[call.id]||[])){try{await pc.addIceCandidate(c);}catch(e){}}
-  delete iceQueue[call.id];
+  await flushQueuedIce(pc,call.id);
   const answer0=await pc.createAnswer();await pc.setLocalDescription(answer0);
-  const answer=await localDescWithIce(pc,answer0,1200);
+  const answer=await localDescWithIce(pc,answer0,4000);
   lastLocalAnswer=answer;
   await respondCallWithRetry(call.id,true,answer);
   queueBufferedIce(currentCall);flushAllIce();resendLocalIce();
@@ -6030,33 +6110,34 @@ function makePeer(userId){
  peerTile(userId);
  return peer;}
 async function offerToPeer(userId){
+ await ensureTurnConfig(4000);
  const peer=makePeer(userId);
- const offer=await peer.pc.createOffer();
- await peer.pc.setLocalDescription(offer);
+ const offer0=await peer.pc.createOffer();
+ await peer.pc.setLocalDescription(offer0);
+ const offer=await localDescWithIce(peer.pc,offer0,4000);
  await api('signalSend',{callId:groupCallId,toUserId:userId,type:'offer',data:offer});}
 async function handlePeerSignal(sig){
  const from=sig.from;if(!from||from===me.id)return;
  try{
   if(sig.type==='offer'){
+   await ensureTurnConfig(4000);
    const peer=makePeer(from);
    await peer.pc.setRemoteDescription(sig.data);
    ensureSendRecv(peer.pc,callIsVideo);
-   for(const c of (peerIceQueue[from]||[])){
-    try{await peer.pc.addIceCandidate(c);}catch(e){}}
+   for(const c of (peerIceQueue[from]||[]))await addRemoteIce(peer.pc,c);
    delete peerIceQueue[from];
-   const answer=await peer.pc.createAnswer();
-   await peer.pc.setLocalDescription(answer);
+   const answer0=await peer.pc.createAnswer();
+   await peer.pc.setLocalDescription(answer0);
+   const answer=await localDescWithIce(peer.pc,answer0,4000);
    await api('signalSend',{callId:groupCallId,toUserId:from,type:'answer',data:answer});
   }else if(sig.type==='answer'){
    const peer=peers.get(from);if(!peer)return;
    await peer.pc.setRemoteDescription(sig.data);
-   for(const c of (peerIceQueue[from]||[])){
-    try{await peer.pc.addIceCandidate(c);}catch(e){}}
+   for(const c of (peerIceQueue[from]||[]))await addRemoteIce(peer.pc,c);
    delete peerIceQueue[from];
   }else if(sig.type==='ice'){
    const peer=peers.get(from);
-   if(peer&&peer.pc.remoteDescription){
-    try{await peer.pc.addIceCandidate(sig.data);}catch(e){}}
+   if(peer&&peer.pc.remoteDescription)await addRemoteIce(peer.pc,sig.data);
    else (peerIceQueue[from]=peerIceQueue[from]||[]).push(sig.data);
   }
  }catch(e){}}
@@ -6322,8 +6403,7 @@ function handleCalls(j){
    markCallTiming(s.callId,'answerArrivedAt');
    if(pc.signalingState==='stable'){beginMediaLink();return;}
    await pc.setRemoteDescription(s.data);
-   for(const c of (iceQueue[s.callId]||[])){try{await pc.addIceCandidate(c);}catch(e){}}
-   delete iceQueue[s.callId];
+   await flushQueuedIce(pc,s.callId);
    clearTimeout(callTimer);beginMediaLink();}
   else if(s.type==='reoffer'&&pc&&s.callId===currentCall){
    // إعادة تفاوض ICE من المتصل دون قطع المكالمة
@@ -6331,10 +6411,9 @@ function handleCalls(j){
     if(pc.signalingState!=='stable'&&callRole==='caller')return;
     await pc.setRemoteDescription(s.data);
     ensureSendRecv(pc,callIsVideo);
-    for(const c of (iceQueue[s.callId]||[])){try{await pc.addIceCandidate(c);}catch(e){}}
-    delete iceQueue[s.callId];
+    await flushQueuedIce(pc,s.callId);
     const ans20=await pc.createAnswer();await pc.setLocalDescription(ans20);
-    const ans2=await localDescWithIce(pc,ans20,3000);
+    const ans2=await localDescWithIce(pc,ans20,4000);
     lastLocalAnswer=ans2;
     await api('signalSend',{callId:s.callId,type:'reanswer',data:ans2});
     flushAllIce();resendLocalIce();beginMediaLink();
@@ -6343,8 +6422,7 @@ function handleCalls(j){
    try{
     if(pc.signalingState==='have-local-offer'){
      await pc.setRemoteDescription(s.data);
-     for(const c of (iceQueue[s.callId]||[])){try{await pc.addIceCandidate(c);}catch(e){}}
-     delete iceQueue[s.callId];}
+     await flushQueuedIce(pc,s.callId);}
     beginMediaLink();
    }catch(e){}}
   else if(s.type==='linkRetry'&&pc&&s.callId===currentCall){
@@ -6352,8 +6430,7 @@ function handleCalls(j){
    if(callRole==='caller'&&!callAnsweredAt)retryMediaLink(true);
    else beginMediaLink();}
   else if(s.type==='ice'){if(pc&&s.callId===currentCall&&pc.remoteDescription){
-     try{await pc.addIceCandidate(s.data);}catch(e){
-      (iceQueue[s.callId]=iceQueue[s.callId]||[]).push(s.data);}}
+     await addRemoteIce(pc,s.data);}
    else{(iceQueue[s.callId]=iceQueue[s.callId]||[]).push(s.data);}}
   else if(s.type==='end'&&(s.callId===currentCall||
      s.callId===ringingCall||s.callId===waitingCallId||
