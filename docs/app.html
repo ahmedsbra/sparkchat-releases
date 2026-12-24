@@ -395,7 +395,7 @@ html[data-chat-style="birds"] #chatView .topbar .iconbtn{color:#14532d}
 </div>
 <script>
 'use strict';
-const VERSION='1.9.3', MAX_FILE=8*1024*1024;
+const VERSION='1.9.4', MAX_FILE=8*1024*1024;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // SERVER-LOGIC-START
@@ -1417,7 +1417,7 @@ function remoteCallEndedDecision(status){
 // ومسار صوت/فيديو وارد حي أو صوت يتدفق)، وقبلها «جارٍ الربط»
 // بلا عداد. إن لم يثبت الربط: إعادة تفاوض ICE تلقائية مرتين دون
 // قطع المكالمة، ثم فشل صادق معلن بزر إعادة اتصال — لا عداد على فراغ.
-const LINK_RETRY_MS=[6000,15000],LINK_FAIL_MS=30000;
+const LINK_RETRY_MS=[4000,10000,20000,35000],LINK_FAIL_MS=60000;
 function mediaLinkDecision(o){
  o=o||{};
  const conn=o.connectionState==='connected'||
@@ -4812,6 +4812,8 @@ function enforceMicChoice(){
  return st;}
 const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},
  {urls:'stun:stun1.l.google.com:19302'},
+ {urls:'stun:stun.cloudflare.com:3478'},
+ {urls:'stun:global.stun.twilio.com:3478'},
  {urls:'stun:stun2.l.google.com:19302'}],
  iceCandidatePoolSize:8,bundlePolicy:'max-bundle',
  rtcpMuxPolicy:'require'};
@@ -4875,13 +4877,52 @@ function queueIce(callId,toUserId,candidate){
 function flushIce(key){
  const b=iceBatches.get(key);if(!b||!b.items.length)return;
  clearTimeout(b.timer);iceBatches.delete(key);
- api('signalSend',{callId:b.callId,batch:b.items}).catch(()=>{});}
+ sendIceBatch(b.callId,b.items,0);}
+// v1.9.4: مرشح ICE كان يضيع نهائياً إن تعثر طلب signalSend واحد
+// (مهلة Apps Script) فلا يصل الطرف الآخر أبداً. الآن إعادة إرسال
+// بتراجع حتى يؤكد الخادم، ما دامت المكالمة نفسها قائمة.
+function sendIceBatch(callId,items,attempt){
+ apiOnce('signalSend',{callId,batch:items}).catch(()=>{
+  if(attempt>=5)return;
+  if(currentCall&&currentCall!==callId&&ringingCall!==callId)return;
+  setTimeout(()=>sendIceBatch(callId,items,attempt+1),
+   [1000,2000,4000,8000,12000][attempt]);});}
+function resendLocalIce(){
+ if(!pc||!currentCall||!pc.__localCandidates)return;
+ const items=pc.__localCandidates.map(c=>({type:'ice',data:c}));
+ if(items.length)sendIceBatch(currentCall,items,0);}
+// v1.9.4: انتظار تجميع ICE قبل إرسال العرض/الرد فيحمل SDP نفسه
+// المرشحات (host/srflx/relay) ولا يعتمد الربط على إشارات trickle
+// وحدها عبر خادم بطيء. مهلة قصيرة فلا يتأخر الرنين، وخروج مبكر
+// بعد مرشح srflx/relay بمهلة سماح صغيرة لبقية المرشحات.
+function waitIceGathering(conn,timeoutMs){
+ return new Promise(resolve=>{
+  if(!conn||conn.iceGatheringState==='complete')return resolve();
+  let done=false;
+  const finish=()=>{if(done)return;done=true;
+   clearTimeout(timer);clearTimeout(grace);
+   try{conn.removeEventListener('icegatheringstatechange',onState);}catch(e){}
+   resolve();};
+  const onState=()=>{if(conn.iceGatheringState==='complete')finish();};
+  const timer=setTimeout(finish,timeoutMs||3000);
+  let grace=null;
+  const poll=setInterval(()=>{
+   if(done){clearInterval(poll);return;}
+   const t=conn.__candTypes||{};
+   if((t.srflx||t.relay)&&!grace)grace=setTimeout(finish,500);
+  },150);
+  try{conn.addEventListener('icegatheringstatechange',onState);}catch(e){}
+ });}
+async function localDescWithIce(conn,desc,timeoutMs){
+ await waitIceGathering(conn,timeoutMs);
+ return (conn&&conn.localDescription)||desc;}
 function flushAllIce(){[...iceBatches.keys()].forEach(flushIce);}
 function queueBufferedIce(callId){
  const buf=localIceBuffer;localIceBuffer=[];
  buf.forEach(c=>queueIce(callId,null,c));
  flushAllIce();}
 function newPc(){pc=new RTCPeerConnection(ICE);
+ pc.__localCandidates=[];pc.__candTypes={};
  pc.ontrack=e=>{
   // اجمع المسارات في تدفق واحد (قد تصل الصوت والصورة منفصلين) وشغّله
   // فوراً بصوت كامل؛ إن حجب المتصفح التشغيل التلقائي يظهر زر التشغيل.
@@ -4899,6 +4940,10 @@ function newPc(){pc=new RTCPeerConnection(ICE);
   playRemoteSound(false);startRemoteLevel();checkRemoteAudio();
   maybeConfirmMediaLink();};
  pc.onicecandidate=e=>{if(!e.candidate)return;
+  try{pc.__localCandidates.push(e.candidate.toJSON?
+   e.candidate.toJSON():e.candidate);
+   const ct=candidateTypeOf(e.candidate);
+   if(ct)pc.__candTypes[ct]=(pc.__candTypes[ct]||0)+1;}catch(err){}
   noteIceCandidate(currentCall,e.candidate);
   if(currentCall)queueIce(currentCall,null,e.candidate);
   else localIceBuffer.push(e.candidate);};
@@ -5459,9 +5504,11 @@ async function retryMediaLink(force){
  try{
   if(callRole==='caller'){
    if(pc.restartIce)try{pc.restartIce();}catch(e){}
-   const offer=await pc.createOffer({iceRestart:true});
-   await pc.setLocalDescription(offer);
+   const offer0=await pc.createOffer({iceRestart:true});
+   await pc.setLocalDescription(offer0);
+   const offer=await localDescWithIce(pc,offer0,3000);
    await api('signalSend',{callId:currentCall,type:'reoffer',data:offer});
+   resendLocalIce();
   }else{
    // المتلقي يطلب إعادة التفاوض من المتصل ويعيد إرسال جوابه،
    // فتصل الإشارات حتى لو ضاع الجواب أو العرض الأول في الطريق
@@ -5469,6 +5516,7 @@ async function retryMediaLink(force){
     await api('signalSend',{callId:currentCall,type:'reanswer',
      data:lastLocalAnswer}).catch(()=>{});
    await api('signalSend',{callId:currentCall,type:'linkRetry',data:null});
+   resendLocalIce();
   }
   flushAllIce();
  }catch(e){}}
@@ -5557,7 +5605,8 @@ async function glareAccept(j,other,myVideo,mediaP){
  for(const c of (iceQueue[j.callId]||[])){
   try{await pc.addIceCandidate(c);}catch(e){}}
  delete iceQueue[j.callId];
- const answer=await pc.createAnswer();await pc.setLocalDescription(answer);
+ const answer0=await pc.createAnswer();await pc.setLocalDescription(answer0);
+ const answer=await localDescWithIce(pc,answer0,3000);
  lastLocalAnswer=answer;
  await api('callRespond',{callId:j.callId,accept:true,answer});
  queueBufferedIce(currentCall);
@@ -5582,7 +5631,8 @@ async function startCall(video,primed){
   const mediaP=getMedia(video,primed);mediaP.catch(()=>{});
   setCallState('جارٍ الاتصال…');
   await awaitMediaBrief(mediaP);
-  const offer=await pc.createOffer();await pc.setLocalDescription(offer);
+  const offer0=await pc.createOffer();await pc.setLocalDescription(offer0);
+  const offer=await localDescWithIce(pc,offer0,3000);
   const inviteSentAt=Date.now();
   const j=await api('callInvite',{to:other.id,video,offer,chatId:c.id});
   if(j.callId){markCallTiming(j.callId,'callPressedAt');
@@ -5619,10 +5669,11 @@ async function acceptCall(call,primed){
   await pc.setRemoteDescription(call.offer);
   for(const c of (iceQueue[call.id]||[])){try{await pc.addIceCandidate(c);}catch(e){}}
   delete iceQueue[call.id];
-  const answer=await pc.createAnswer();await pc.setLocalDescription(answer);
+  const answer0=await pc.createAnswer();await pc.setLocalDescription(answer0);
+  const answer=await localDescWithIce(pc,answer0,3000);
   lastLocalAnswer=answer;
   await api('callRespond',{callId:call.id,accept:true,answer});
-  flushAllIce();
+  queueBufferedIce(currentCall);flushAllIce();resendLocalIce();
   beginMediaLink();
  }catch(e){toast('تعذر قبول المكالمة، أعد المحاولة بعد لحظات');
   api('callRespond',{callId:call.id,accept:false}).catch(()=>{});cleanupCall();}
@@ -6191,7 +6242,8 @@ function handleCalls(j){
      for(const c of (iceQueue[glareCallId]||[])){
       try{await pc.addIceCandidate(c);}catch(e){}}
      delete iceQueue[glareCallId];
-     const ans=await pc.createAnswer();await pc.setLocalDescription(ans);
+     const ans0=await pc.createAnswer();await pc.setLocalDescription(ans0);
+     const ans=await localDescWithIce(pc,ans0,3000);
      lastLocalAnswer=ans;callRole='callee';
      await api('signalSend',{callId:glareCallId,type:'answer',data:ans});
      clearTimeout(callTimer);beginMediaLink();
@@ -6225,10 +6277,11 @@ function handleCalls(j){
     await pc.setRemoteDescription(s.data);
     for(const c of (iceQueue[s.callId]||[])){try{await pc.addIceCandidate(c);}catch(e){}}
     delete iceQueue[s.callId];
-    const ans2=await pc.createAnswer();await pc.setLocalDescription(ans2);
+    const ans20=await pc.createAnswer();await pc.setLocalDescription(ans20);
+    const ans2=await localDescWithIce(pc,ans20,3000);
     lastLocalAnswer=ans2;
     await api('signalSend',{callId:s.callId,type:'reanswer',data:ans2});
-    flushAllIce();beginMediaLink();
+    flushAllIce();resendLocalIce();beginMediaLink();
    }catch(e){}}
   else if(s.type==='reanswer'&&pc&&s.callId===currentCall){
    try{

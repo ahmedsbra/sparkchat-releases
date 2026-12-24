@@ -1,14 +1,14 @@
 {
- "version": "1.9.3",
+ "version": "1.9.4",
  "downloads": {
-  "x64": "https://github.com/ahmedsbra/sparkchat-releases/releases/download/v1.9.3/SparkChat-Setup-x64.exe",
-  "x86": "https://github.com/ahmedsbra/sparkchat-releases/releases/download/v1.9.3/SparkChat-Setup-x86.exe"
+  "x64": "https://github.com/ahmedsbra/sparkchat-releases/releases/download/v1.9.4/SparkChat-Setup-x64.exe",
+  "x86": "https://github.com/ahmedsbra/sparkchat-releases/releases/download/v1.9.4/SparkChat-Setup-x86.exe"
  },
  "android": {
-  "versionCode": 29,
-  "versionName": "1.9.3",
-  "url": "https://github.com/ahmedsbra/sparkchat-releases/releases/download/v1.9.3/SparkChat-Android.apk",
-  "sha256": "29533a43a925b18ef6d0b2394e75ac89b86fd462f5674b495b0ba9bddac0d68c",
+  "versionCode": 30,
+  "versionName": "1.9.4",
+  "url": "https://github.com/ahmedsbra/sparkchat-releases/releases/download/v1.9.4/SparkChat-Android.apk",
+  "sha256": "99a8a499688588b7bb277b330788763e687fba574a3a21421efc9aba0303bcb8",
   "size": 49832
  }
 }
