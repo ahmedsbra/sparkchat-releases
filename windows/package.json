@@ -1,0 +1,48 @@
+{
+  "author": "Ahmed Sabra Younis",
+  "build": {
+    "appId": "com.ahmed.sparkchat",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "icon.ico",
+      "icon.png"
+    ],
+    "nsis": {
+      "artifactName": "SparkChat-Windows-${arch}-Setup.exe",
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "SparkChat",
+      "deleteAppDataOnUninstall": false
+    },
+    "productName": "SparkChat",
+    "win": {
+      "icon": "icon.ico",
+      "signExecutable": false,
+      "target": [
+        {
+          "arch": [
+            "x64",
+            "ia32"
+          ],
+          "target": "nsis"
+        }
+      ],
+      "signAndEditExecutable": false
+    }
+  },
+  "description": "SparkChat — شات واتصال صوت وصورة برقم الجوال",
+  "devDependencies": {
+    "electron": "^32.3.3",
+    "electron-builder": "^26.18.0"
+  },
+  "main": "main.js",
+  "name": "sparkchat-windows",
+  "version": "3.7.5"
+}
